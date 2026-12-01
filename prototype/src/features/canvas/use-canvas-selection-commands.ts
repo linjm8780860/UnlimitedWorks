@@ -6,6 +6,7 @@ import type { CanvasDocument, CanvasNode } from '@/lib/types';
 import {
   alignNodePositions,
   arrangeNodePositions,
+  distributeNodePositions,
   type AlignmentAxis,
 } from './geometry';
 import type { SetCanvasDocument } from './use-canvas-documents';
@@ -38,6 +39,22 @@ export function useCanvasSelectionCommands({
         ...current,
         updatedAt: Date.now(),
         nodes: current.nodes.filter((node) => !ids.includes(node.id)),
+        groups: (current.groups ?? [])
+          .map((group) => ({
+            ...group,
+            nodeIds: group.nodeIds.filter((id) => !ids.includes(id)),
+          }))
+          .filter((group) => group.nodeIds.length > 0),
+        comments: (current.comments ?? [])
+          .map((comment) => ({
+            ...comment,
+            nodeIds: (comment.nodeIds ?? []).filter((id) => !ids.includes(id)),
+          }))
+          .filter(
+            (comment) =>
+              (comment.nodeIds?.length ?? 0) > 0 ||
+              (comment.nodeIds?.length === 0 && comment.x !== undefined),
+          ),
         edges: current.edges.filter(
           (edge) => !ids.includes(edge.from) && !ids.includes(edge.to),
         ),
@@ -170,6 +187,26 @@ export function useCanvasSelectionCommands({
     }));
   }, [selectedIds, selectedNodes, setDocument]);
 
+  const distributeSelection = useCallback(
+    (axis: 'horizontal' | 'vertical') => {
+      const positions = distributeNodePositions(
+        document.nodes,
+        selectedIds,
+        axis,
+      );
+      if (positions.size === 0) return;
+      setDocument((current) => ({
+        ...current,
+        nodes: current.nodes.map((node) => ({
+          ...node,
+          ...(positions.get(node.id) ?? {}),
+        })),
+        updatedAt: Date.now(),
+      }));
+    },
+    [document.nodes, selectedIds, setDocument],
+  );
+
   const autoArrangeSelection = useCallback(() => {
     const positions = arrangeNodePositions(document.nodes, selectedIds);
     if (positions.size === 0) return;
@@ -216,6 +253,7 @@ export function useCanvasSelectionCommands({
     cutSelection,
     duplicateSelected,
     alignSelection,
+    distributeSelection,
     normalizeSelectedSize,
     autoArrangeSelection,
     selectConnected,

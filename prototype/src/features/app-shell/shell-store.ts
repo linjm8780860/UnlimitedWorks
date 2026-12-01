@@ -13,16 +13,20 @@ type ShellState = {
   sidebarCollapsed: boolean;
   sidebarWidth: number;
   settingsOpen: boolean;
+  settingsTab: string;
   workspaceDialogOpen: boolean;
+  activeProjectId: string | null;
   toasts: ToastMessage[];
   setTheme: (theme: Theme) => void;
   toggleTheme: () => void;
   setSidebarCollapsed: (collapsed: boolean) => void;
   setSidebarWidth: (width: number) => void;
-  openSettings: () => void;
+  openSettings: (tab?: string) => void;
   closeSettings: () => void;
+  setSettingsTab: (tab: string) => void;
   openWorkspaceDialog: () => void;
   closeWorkspaceDialog: () => void;
+  setActiveProjectId: (id: string | null) => void;
   pushToast: (message: string, tone?: ToastMessage['tone'], title?: string) => void;
   dismissToast: (id: string) => void;
 };
@@ -34,17 +38,22 @@ export const useShellStore = create<ShellState>()(
       sidebarCollapsed: false,
       sidebarWidth: 168,
       settingsOpen: false,
+      settingsTab: '通用',
       workspaceDialogOpen: false,
+      activeProjectId: null,
       toasts: [],
       setTheme: (theme) => set({ theme }),
       toggleTheme: () => set({ theme: get().theme === 'dark' ? 'light' : 'dark' }),
       setSidebarCollapsed: (sidebarCollapsed) => set({ sidebarCollapsed }),
       setSidebarWidth: (sidebarWidth) =>
         set({ sidebarWidth: Math.max(160, Math.min(280, sidebarWidth)) }),
-      openSettings: () => set({ settingsOpen: true }),
+      openSettings: (settingsTab = '通用') =>
+        set({ settingsOpen: true, settingsTab }),
       closeSettings: () => set({ settingsOpen: false }),
+      setSettingsTab: (settingsTab) => set({ settingsTab }),
       openWorkspaceDialog: () => set({ workspaceDialogOpen: true }),
       closeWorkspaceDialog: () => set({ workspaceDialogOpen: false }),
+      setActiveProjectId: (activeProjectId) => set({ activeProjectId }),
       pushToast: (message, tone = 'default', title) => {
         const toast: ToastMessage = { id: createId('toast'), message, tone, title };
         set((state) => ({ toasts: [...state.toasts, toast] }));

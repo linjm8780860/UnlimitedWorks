@@ -1,4 +1,14 @@
 import defaults from '@/data/app.default.json';
+import type {
+  ApiChannelId,
+  BaseUrlPreset,
+  RunningHubWorkflowConfig,
+  WorkflowApp,
+  WorkflowCategory,
+  ModelMediaUploadMode,
+} from '@/lib/types';
+import type { ChatApiFormat } from '@/lib/api';
+import type { ResponsesStoreMode } from '@/lib/api';
 
 export type ModelConfig = {
   id: string;
@@ -10,32 +20,51 @@ export type ModelConfig = {
   url?: string;
   useGlobalBaseUrl?: boolean;
   hidden?: boolean;
+  settingsHidden?: boolean;
   durations?: string[];
   resolutions?: string[];
+  channelAlias?: string;
+  channelId?: ApiChannelId;
+  rhChannel?: 'standard' | 'official' | 'official-ultra';
+  source?: 'built-in' | 'catalog';
+  catalogBaseUrl?: string;
+  chatApiFormat?: ChatApiFormat;
+  contextWindowTokens?: number;
+  maxOutputTokens?: number;
+  responsesStore?: 'auto' | 'on' | 'off';
+  geminiChatApiFormat?: 'native' | 'openai-compat';
+  mediaUploadMode?: ModelMediaUploadMode;
+  gptImageUploadMode?: ModelMediaUploadMode;
+  prismMediaUploadMode?: ModelMediaUploadMode;
+  deepseekMediaUploadMode?: ModelMediaUploadMode;
+  volcengineChatMediaUploadMode?: ModelMediaUploadMode;
+  topazImageUploadMode?: ModelMediaUploadMode;
+  topazVideoUploadMode?: ModelMediaUploadMode;
+  volcengineImageEnhanceUploadMode?: ModelMediaUploadMode;
+  comflyMediaUploadMode?: ModelMediaUploadMode;
+  seedanceImageUploadMode?: ModelMediaUploadMode;
+  seedreamImageUploadMode?: ModelMediaUploadMode;
+  omniMediaUploadMode?: ModelMediaUploadMode;
+  audioSeparationMediaUploadMode?: ModelMediaUploadMode;
 };
 
 type DefaultsShape = {
   apiConfigs: ModelConfig[];
   providerOrder?: string[];
-  workflowApps: Array<{
-    id: string;
-    name: string;
-    description?: string;
-    provider: string;
-    outputType: string;
-    category: string;
-  }>;
-  workflowCategories: Array<{
-    key: string;
-    label: string;
-    iconType: string;
-    iconName: string;
-  }>;
+  baseUrlPresets?: BaseUrlPreset[];
+  workflowApiKeys?: Record<string, string>;
+  runningHubWorkflowConfig?: RunningHubWorkflowConfig;
+  workflowApps: WorkflowApp[];
+  workflowCategories: WorkflowCategory[];
 };
 
 export const appDefaults = defaults as unknown as DefaultsShape;
 
 export const modelCatalog = appDefaults.apiConfigs.filter((model) => !model.hidden);
+
+export const baseUrlPresets = (appDefaults.baseUrlPresets ?? []).filter(
+  (preset) => !('devOnly' in preset && preset.devOnly),
+);
 
 const providerLabels: Record<string, string> = {
   'GPT Image 2': 'OpenAI',
@@ -67,7 +96,7 @@ const providerLabels: Record<string, string> = {
   'Xiaomi MiMo V2.5 TTS': 'Xiaomi',
   'Xiaomi MiMo V2.5 TTS VoiceDesign': 'Xiaomi',
   'Xiaomi MiMo V2.5 TTS VoiceClone': 'Xiaomi',
-  'Kuaishou Kling': 'MiniMax',
+  'Kuaishou Kling': 'Kuaishou',
   'MiniMax TTS': 'MiniMax',
   'Grok Imagine Video 1.5': 'xAI',
   'Grok Imagine Video 1.0': 'xAI',
@@ -94,16 +123,150 @@ export function generalProvider(provider: string) {
   return provider;
 }
 
-export const chatModels = modelCatalog
-  .filter((model) => model.type === 'Text' || model.type === 'Chat')
-  .map((model) => ({
-    id: model.id,
-    name: model.displayName,
-    provider: generalProvider(model.provider),
-    modelName: model.modelName,
-  }));
+export function apiConfigProviderGroup(provider: string) {
+  const value = provider.trim().toLowerCase();
+  if (
+    value.includes('gemini') ||
+    value.includes('google') ||
+    value.includes('veo') ||
+    value.includes('nano banana') ||
+    value.includes('nano-banana')
+  ) {
+    return 'Google';
+  }
+  if (
+    value.includes('gpt') ||
+    value.includes('openai') ||
+    value.includes('sora') ||
+    value.includes('dall')
+  ) {
+    return 'OpenAI';
+  }
+  if (value.includes('minimax') || value.includes('hailuo')) {
+    return 'MiniMax';
+  }
+  if (
+    value.includes('alibaba') ||
+    value.includes('阿里巴巴') ||
+    value.includes('wan') ||
+    value.includes('qwen') ||
+    value.includes('万相') ||
+    value.includes('通义') ||
+    value.includes('happyhorse')
+  ) {
+    return '阿里巴巴';
+  }
+  if (
+    value.includes('volcengine') ||
+    value.includes('火山引擎') ||
+    value.includes('doubao') ||
+    value.includes('seedream') ||
+    value.includes('seedance')
+  ) {
+    return '火山引擎';
+  }
+  if (value.includes('hyper3d') || value.includes('影眸')) {
+    return '影眸科技';
+  }
+  if (value.includes('tripo')) return 'Tripo';
+  if (value.includes('midjourney') || value.includes('mj')) {
+    return 'Midjourney';
+  }
+  if (value.includes('grok')) return 'Grok';
+  if (value.includes('glm') || value.includes('zhipu')) return '智谱';
+  if (value.includes('deepseek')) return 'DeepSeek';
+  if (value.includes('claude') || value.includes('anthropic')) {
+    return 'Claude';
+  }
+  if (value.includes('flux')) return 'Flux';
+  if (value.includes('topaz')) return 'Topaz';
+  if (value.includes('suno')) return 'Suno';
+  if (value.includes('runninghub') || value === 'rh') {
+    return 'RunningHUB';
+  }
+  if (
+    value.includes('kling') ||
+    value.includes('kuaishou') ||
+    value.includes('快手')
+  ) {
+    return 'Kuaishou';
+  }
+  if (value.includes('grsai')) return 'Grsai';
+  if (value.includes('mimo') || value.includes('xiaomi')) {
+    return 'Xiaomi MiMo';
+  }
+  if (value.includes('kimi') || value.includes('moonshot')) return 'Kimi';
+  return 'Other';
+}
 
-export type ChatModel = (typeof chatModels)[number];
+export function apiConfigProviderIcon(providerOrGroup: string) {
+  const group = apiConfigProviderGroup(providerOrGroup);
+  const icons: Record<string, string> = {
+    OpenAI: '/icons/providers/openai.svg',
+    Google: '/icons/providers/google.svg',
+    MiniMax: '/icons/providers/minimax.svg',
+    阿里巴巴: '/icons/providers/alibaba-color.svg',
+    火山引擎: '/icons/providers/volcengine.svg',
+    影眸科技: '/icons/providers/yingmou.png',
+    Tripo: '/icons/providers/tripo-color.svg',
+    Midjourney: '/icons/providers/midjourney.svg',
+    Grok: '/icons/providers/grok.svg',
+    智谱: '/icons/providers/zhipu.avif',
+    DeepSeek: '/icons/providers/deepseek.svg',
+    Claude: '/icons/providers/claude.svg',
+    Flux: '/icons/providers/flux.svg',
+    Topaz: '/icons/providers/topazlabs.svg',
+    Suno: '/icons/providers/suno.svg',
+    RunningHUB: '/icons/providers/runninghub2.png',
+    Kuaishou: '/icons/providers/kling.svg',
+    Grsai: '/icons/providers/grsai.png',
+    'Xiaomi MiMo': '/icons/providers/xiaomimimo.svg',
+    Kimi: '/icons/providers/kimi.svg',
+  };
+  return icons[group] ?? '/icons/providers/uw.png';
+}
+
+export type ChatModel = {
+  id: string;
+  name: string;
+  provider: string;
+  modelName: string;
+  channelAlias?: string;
+  channelId?: ApiChannelId;
+  source?: ModelConfig['source'];
+  chatApiFormat: ChatApiFormat;
+  contextWindowTokens?: number;
+  maxOutputTokens?: number;
+  responsesStore: ResponsesStoreMode;
+  geminiChatApiFormat?: 'native' | 'openai-compat';
+};
+
+export function buildChatModels(
+  configs: ModelConfig[] = modelCatalog,
+): ChatModel[] {
+  return configs
+    .filter((model) => model.type === 'Text' || model.type === 'Chat')
+    .map((model) => ({
+      id: model.id,
+      name: model.displayName,
+      provider: generalProvider(model.provider),
+      modelName: model.modelName,
+      channelAlias: model.channelAlias,
+      channelId: model.channelId,
+      source: model.source,
+      chatApiFormat: model.chatApiFormat ?? 'chat-completions',
+      contextWindowTokens: model.contextWindowTokens,
+      maxOutputTokens: model.maxOutputTokens,
+      responsesStore:
+        model.responsesStore === 'on' ||
+        model.responsesStore === 'off'
+          ? model.responsesStore
+          : 'auto',
+      geminiChatApiFormat: model.geminiChatApiFormat,
+    }));
+}
+
+export const chatModels = buildChatModels();
 
 const providerOrder = [
   'DeepSeek',
@@ -118,12 +281,20 @@ const providerOrder = [
   'xAI',
 ];
 
-export const chatProviders = providerOrder
-  .map((provider) => ({
-    provider,
-    models: chatModels.filter((model) => model.provider === provider),
-  }))
-  .filter((item) => item.models.length > 0);
+export function buildChatProviders(configs: ModelConfig[] = modelCatalog) {
+  const models = buildChatModels(configs);
+  const discoveredProviders = Array.from(
+    new Set(models.map((model) => model.provider)),
+  ).filter((provider) => !providerOrder.includes(provider));
+  return [...providerOrder, ...discoveredProviders]
+    .map((provider) => ({
+      provider,
+      models: models.filter((model) => model.provider === provider),
+    }))
+    .filter((item) => item.models.length > 0);
+}
+
+export const chatProviders = buildChatProviders();
 
 export const imageModels = modelCatalog.filter((model) => model.type === 'Image');
 export const videoModels = modelCatalog.filter((model) => model.type === 'Video');
@@ -203,41 +374,3 @@ export const pluginMarket = [
     tags: ['Voice', 'Speech', '官方'],
   },
 ] as const;
-
-export const builtInSkills: Array<{
-  id: string;
-  name: string;
-  description: string;
-  whenToUse: string;
-  content: string;
-  category: string;
-}> = [
-  {
-    id: 'story-planning',
-    name: 'story-planning',
-    description: '把故事概念拆解为人物、冲突、场景和镜头计划。',
-    whenToUse: '需要设计叙事结构、分镜或影视化方案时。',
-    content:
-      '# Story Planning\n\n先明确核心冲突，再拆解人物目标、场景节点与镜头节奏。每一步输出可验证的中间结果。',
-    category: '创作',
-  },
-  {
-    id: 'visual-research',
-    name: 'visual-research',
-    description: '围绕视觉主题整理参考方向、材质、光线和构图。',
-    whenToUse: '需要为图像、视频或 3D 资产建立视觉方向时。',
-    content:
-      '# Visual Research\n\n收集主题事实，归纳视觉关键词，并给出至少三个可执行的画面方案。',
-    category: '设计',
-  },
-  {
-    id: 'workflow-design',
-    name: 'workflow-design',
-    description: '将重复创作任务沉淀为节点式工作流。',
-    whenToUse: '需要把素材输入、生成、筛选和导出连接成稳定流程时。',
-    content:
-      '# Workflow Design\n\n识别输入、处理、生成和验收节点，明确每个节点的模型、参数与失败回退。',
-    category: '效率',
-  },
-];
-

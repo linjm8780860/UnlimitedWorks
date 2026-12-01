@@ -55,10 +55,25 @@ src/features/
   stale writes from superseded runs or unmounted pages.
 - Canvas HUD updates are isolated in a child component and no longer re-render the full
   canvas page on a timer.
+- Stage teardown disposes scene geometry, materials, textures, controls, mixers, and
+  the WebGL context so repeated 3D sessions do not retain GPU resources.
+- Conditional Stage animation sequencing is isolated in a typed state-machine module
+  instead of being embedded in the renderer or timeline UI.
+- Skeleton self-collision geometry is isolated in a pure closest-point module, while
+  the Stage render loop owns bounded visual correction and telemetry.
+- Stage transform snap defaults and range validation live in a pure normalization
+  module; renderer controls only receive already-normalized values.
+- Local depth model loading is isolated in a server route with a singleton pipeline,
+  bounded batch input, mirror/cache overrides, and no client-side ML bundle.
+- Generation-task recovery keeps provider identifiers in the persisted ledger and
+  separates original-task recovery from explicit node-runner resubmission.
 - Node drag and resize updates use a transient per-node store. Pointer movement no longer
   rewrites the full canvas workspace on every frame.
-- Asset IndexedDB mutations are serialized, hydration is deduplicated, and persistence
-  failures roll back optimistic state.
+- Asset IndexedDB mutations are serialized, hydration is deduplicated, and
+  create/update/delete commands publish UI state only after persistence succeeds.
+  Failed writes preserve the last durable state instead of exposing optimistic rows.
+- Canvas Copilot now has functional conversation history, rename/delete, canvas Reference
+  management, node location, and prompt-aware context assembly.
 - Playwright regression tests cover creation, dragging, undo, execution, IndexedDB reload,
   legacy migration, and settings navigation.
 

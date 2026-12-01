@@ -1,6 +1,7 @@
 'use client';
 
-import { ChevronRight } from 'lucide-react';
+import { ChevronDown, ChevronRight, Search } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import { Switch } from '@/components/ui/switch';
 
 export function SettingsRow({
@@ -61,22 +62,37 @@ export function Segmented({
   value,
   options,
   onChange,
+  className = '',
+  fill = false,
+  large = false,
 }: {
   value: string;
   options: Array<[string, string]>;
   onChange: (value: string) => void;
+  className?: string;
+  fill?: boolean;
+  large?: boolean;
 }) {
   return (
-    <div className="flex rounded-lg bg-black/[.04] p-0.5 dark:bg-white/[.06]">
+    <div
+      className={`inline-flex ${
+        fill
+          ? 'w-full gap-2'
+          : 'rounded-xl border border-zinc-200 bg-black/[.03] p-1 dark:border-white/10 dark:bg-white/5'
+      } ${className}`}
+    >
       {options.map(([option, label]) => (
         <button
           key={option}
           type="button"
           onClick={() => onChange(option)}
-          className={`h-7 rounded-md px-2.5 text-[10px] transition-colors ${
+          style={value === option ? { boxShadow: 'none' } : undefined}
+          className={`${large ? 'h-8' : 'h-7'} rounded-lg px-3 py-1.5 text-xs transition-colors ${
+            fill ? 'flex-1' : ''
+          } ${
             value === option
-              ? 'bg-white text-zinc-900 shadow-sm dark:bg-white/15 dark:text-white'
-              : 'text-zinc-500'
+              ? 'bg-white text-zinc-900 shadow-sm dark:bg-white/15 dark:text-[#f9fafb] dark:shadow-none'
+              : 'text-zinc-500 dark:text-[#cfd3d6]'
           }`}
         >
           {label}
@@ -94,6 +110,7 @@ export function SliderSetting({
   max,
   step,
   suffix,
+  displayValue,
   onChange,
   compact = false,
 }: {
@@ -104,6 +121,7 @@ export function SliderSetting({
   max: number;
   step: number;
   suffix: string;
+  displayValue?: string;
   onChange: (value: number) => void;
   compact?: boolean;
 }) {
@@ -115,12 +133,12 @@ export function SliderSetting({
           <div className="mt-1 text-[10px] leading-4 text-zinc-500">{description}</div>
         </div>
         <span className="rounded-md bg-black/[.04] px-2 py-1 font-mono text-[10px] text-zinc-500 dark:bg-white/[.06]">
-          {value}
-          {suffix}
+          {displayValue ?? `${value}${suffix}`}
         </span>
       </div>
       <input
         type="range"
+        aria-label={title}
         min={min}
         max={max}
         step={step}
@@ -143,6 +161,121 @@ export function SelectLine({ label, value }: { label: string; value: string }) {
         {value}
         <ChevronRight size={12} />
       </button>
+    </div>
+  );
+}
+
+export function SettingsModelSelector({
+  label,
+  value,
+  options,
+  onChange,
+  onSelectOption,
+}: {
+  label: string;
+  value: string;
+  options: Array<{ id: string; label: string; provider: string }>;
+  onChange: (value: string) => void;
+  onSelectOption?: (option: {
+    id: string;
+    label: string;
+    provider: string;
+  }) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const groups = useMemo(() => {
+    const normalized = query.trim().toLowerCase();
+    const filtered = options.filter(
+      (option) =>
+        !normalized ||
+        `${option.label} ${option.provider}`
+          .toLowerCase()
+          .includes(normalized),
+    );
+    const grouped = new Map<
+      string,
+      Array<{ id: string; label: string; provider: string }>
+    >();
+    for (const option of filtered) {
+      grouped.set(option.provider, [
+        ...(grouped.get(option.provider) ?? []),
+        option,
+      ]);
+    }
+    return Array.from(grouped.entries());
+  }, [options, query]);
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        aria-label={`选择${label}`}
+        aria-expanded={open}
+        onClick={() => setOpen((current) => !current)}
+        className="flex h-9 w-full items-center gap-2 rounded-lg border border-zinc-200 px-2.5 text-left text-xs text-zinc-700 hover:bg-black/[.03] dark:border-white/10 dark:text-zinc-300 dark:hover:bg-white/[.04]"
+      >
+        <span className="min-w-0 flex-1 truncate">
+          {value || '选择模型'}
+        </span>
+        <ChevronDown
+          size={13}
+          className={`shrink-0 text-zinc-400 transition-transform ${
+            open ? 'rotate-180' : ''
+          }`}
+        />
+      </button>
+      {open && (
+        <div className="mt-1 overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-lg dark:border-white/10 dark:bg-zinc-900">
+          <label className="flex h-9 items-center gap-2 border-b border-zinc-100 px-2.5 dark:border-white/10">
+            <Search size={12} className="text-zinc-400" />
+            <input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="搜索模型或厂商"
+              aria-label={`搜索${label}`}
+              className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-zinc-400"
+            />
+          </label>
+          <div className="max-h-64 overflow-y-auto p-1">
+            {groups.length === 0 && (
+              <div className="px-2 py-4 text-center text-xs text-zinc-400">
+                没有匹配模型
+              </div>
+            )}
+            {groups.map(([provider, providerOptions]) => (
+              <section key={provider}>
+                <div className="px-2 py-1 text-[9px] font-medium uppercase tracking-wide text-zinc-400">
+                  {provider}
+                </div>
+                {providerOptions.map((option) => (
+                  <button
+                    key={option.id}
+                    type="button"
+                    onClick={() => {
+                      onChange(option.label);
+                      onSelectOption?.(option);
+                      setOpen(false);
+                      setQuery('');
+                    }}
+                    className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs ${
+                      option.label === value
+                        ? 'bg-violet-500/10 text-violet-600 dark:text-violet-300'
+                        : 'text-zinc-700 hover:bg-black/5 dark:text-zinc-300 dark:hover:bg-white/10'
+                    }`}
+                  >
+                    <span className="min-w-0 flex-1 truncate">
+                      {option.label}
+                    </span>
+                    {option.label === value && (
+                      <span className="text-[9px] text-violet-500">当前</span>
+                    )}
+                  </button>
+                ))}
+              </section>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

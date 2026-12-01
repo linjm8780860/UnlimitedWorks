@@ -5,3 +5,5 @@ out/
 test-results/
 playwright-report/
 blob-report/
+.cache/
+.audit/

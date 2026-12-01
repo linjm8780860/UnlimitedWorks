@@ -80,29 +80,81 @@ export function alignNodePositions(
 ) {
   const selected = nodes.filter((node) => selectedIds.includes(node.id));
   if (selected.length < 2) return new Map<string, Pick<CanvasNode, 'x' | 'y'>>();
-  const reference = selected[0];
+  const left = Math.min(...selected.map((node) => node.x));
+  const right = Math.max(...selected.map((node) => node.x + node.width));
+  const top = Math.min(...selected.map((node) => node.y));
+  const bottom = Math.max(...selected.map((node) => node.y + node.height));
+  const centerX =
+    selected.reduce((sum, node) => sum + node.x + node.width / 2, 0) /
+    selected.length;
+  const centerY =
+    selected.reduce((sum, node) => sum + node.y + node.height / 2, 0) /
+    selected.length;
   return new Map(
     selected.map((node) => {
-      if (axis === 'left') return [node.id, { x: reference.x, y: node.y }];
+      if (axis === 'left') return [node.id, { x: left, y: node.y }];
       if (axis === 'right') {
-        return [node.id, { x: reference.x + reference.width - node.width, y: node.y }];
+        return [node.id, { x: right - node.width, y: node.y }];
       }
       if (axis === 'hcenter') {
         return [
           node.id,
-          { x: reference.x + (reference.width - node.width) / 2, y: node.y },
+          { x: centerX - node.width / 2, y: node.y },
         ];
       }
-      if (axis === 'top') return [node.id, { x: node.x, y: reference.y }];
+      if (axis === 'top') return [node.id, { x: node.x, y: top }];
       if (axis === 'bottom') {
-        return [node.id, { x: node.x, y: reference.y + reference.height - node.height }];
+        return [node.id, { x: node.x, y: bottom - node.height }];
       }
       return [
         node.id,
-        { x: node.x, y: reference.y + (reference.height - node.height) / 2 },
+        { x: node.x, y: centerY - node.height / 2 },
       ];
     }),
   );
+}
+
+export function distributeNodePositions(
+  nodes: CanvasNode[],
+  selectedIds: string[],
+  axis: 'horizontal' | 'vertical',
+) {
+  const selected = nodes.filter((node) => selectedIds.includes(node.id));
+  if (selected.length < 3) {
+    return new Map<string, Pick<CanvasNode, 'x' | 'y'>>();
+  }
+  const sorted = [...selected].sort((a, b) =>
+    axis === 'horizontal'
+      ? a.x + a.width / 2 - (b.x + b.width / 2)
+      : a.y + a.height / 2 - (b.y + b.height / 2),
+  );
+  const first = sorted[0];
+  const last = sorted[sorted.length - 1];
+  const interior = sorted.slice(1, -1);
+  const positions = new Map<string, Pick<CanvasNode, 'x' | 'y'>>();
+
+  if (axis === 'horizontal') {
+    const span =
+      last.x + last.width / 2 - (first.x + first.width / 2);
+    const occupied = interior.reduce((sum, node) => sum + node.width, 0);
+    const gap = (span - occupied) / (interior.length + 1);
+    let cursor = first.x + first.width + gap;
+    for (const node of interior) {
+      positions.set(node.id, { x: cursor, y: node.y });
+      cursor += node.width + gap;
+    }
+  } else {
+    const span =
+      last.y + last.height / 2 - (first.y + first.height / 2);
+    const occupied = interior.reduce((sum, node) => sum + node.height, 0);
+    const gap = (span - occupied) / (interior.length + 1);
+    let cursor = first.y + first.height + gap;
+    for (const node of interior) {
+      positions.set(node.id, { x: node.x, y: cursor });
+      cursor += node.height + gap;
+    }
+  }
+  return positions;
 }
 
 export function arrangeNodePositions(nodes: CanvasNode[], selectedIds: string[]) {
@@ -124,5 +176,45 @@ export function arrangeNodePositions(nodes: CanvasNode[], selectedIds: string[])
       },
     ]),
   );
+}
+
+export function findOpenNodePosition({
+  anchor,
+  width,
+  height,
+  nodes,
+  horizontalGap = 72,
+  verticalGap = 48,
+}: {
+  anchor: Pick<CanvasNode, 'id' | 'x' | 'y' | 'width' | 'height'>;
+  width: number;
+  height: number;
+  nodes: CanvasNode[];
+  horizontalGap?: number;
+  verticalGap?: number;
+}) {
+  const others = nodes.filter((node) => node.id !== anchor.id);
+  const startX = anchor.x + anchor.width + horizontalGap;
+  const startY = anchor.y;
+  const overlaps = (x: number, y: number) =>
+    others.some(
+      (node) =>
+        x < node.x + node.width &&
+        x + width > node.x &&
+        y < node.y + node.height &&
+        y + height > node.y,
+    );
+
+  for (let column = 0; column < 12; column += 1) {
+    const x = startX + column * (width + horizontalGap);
+    for (let row = 0; row < 24; row += 1) {
+      const y = startY + row * (height + verticalGap);
+      if (!overlaps(x, y)) return { x, y };
+    }
+  }
+  return {
+    x: startX,
+    y: Math.max(...others.map((node) => node.y + node.height), anchor.y) + verticalGap,
+  };
 }
 

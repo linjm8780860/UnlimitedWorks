@@ -1,21 +1,40 @@
 'use client';
 
 import {
+  Check,
   ChevronDown,
   FileArchive,
   FolderOpen,
+  MoreHorizontal,
   RefreshCw,
   Search,
   Sparkles,
   Trash2,
   WandSparkles,
+  X,
 } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Modal } from '@/components/ui/modal';
-import { MenuItem, Popover } from '@/components/ui/popover';
 import { Switch } from '@/components/ui/switch';
 import { useSkillsStore } from '@/features/skills/skills-store';
+import {
+  loadDesktopSkillDirectory,
+  loadSkillDirectory,
+} from '@/features/skills/skill-directory-loader';
+import {
+  storeSkillDirectoryHandle,
+  storeSkillResourceSnapshot,
+} from '@/features/skills/skill-directory-repository';
+import { parseSkillMarkdown } from '@/features/skills/skill-markdown';
 import { useShellStore } from '@/features/app-shell/shell-store';
+import {
+  skillCategories,
+  skillCategoryLabel,
+} from '@/features/skills/builtin-skills';
+import {
+  detectDesktopBridge,
+  selectDesktopPath,
+} from '@/platform/desktop-bridge';
 import type { Skill } from '@/lib/types';
 
 export function SkillsPage() {
@@ -28,9 +47,8 @@ export function SkillsPage() {
   const [query, setQuery] = useState('');
   const [source, setSource] = useState<'all' | Skill['source']>('all');
   const [status, setStatus] = useState<'all' | 'enabled' | 'disabled'>('all');
-  const [category, setCategory] = useState('全部分类');
-  const [sourceOpen, setSourceOpen] = useState(false);
-  const [statusOpen, setStatusOpen] = useState(false);
+  const [category, setCategory] = useState('all');
+  const [selectedSkillId, setSelectedSkillId] = useState('');
   const [installOpen, setInstallOpen] = useState(false);
   const [wizardOpen, setWizardOpen] = useState(false);
   const [skillName, setSkillName] = useState('');
@@ -38,15 +56,28 @@ export function SkillsPage() {
   const [whenToUse, setWhenToUse] = useState('');
   const [content, setContent] = useState('');
   const [slash, setSlash] = useState(true);
+  const [implicit, setImplicit] = useState(true);
+  const [installScope, setInstallScope] = useState<'global' | 'project'>('global');
+  const [projectId, setProjectId] = useState('');
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [skillMenuOpen, setSkillMenuOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const categories = useMemo(
-    () => ['全部分类', ...Array.from(new Set(skills.map((skill) => skill.category)))],
+  useEffect(() => {
+    const selectedProjectId =
+      new URLSearchParams(window.location.search).get('project')?.trim() ?? '';
+    setProjectId(selectedProjectId);
+    if (!selectedProjectId) setInstallScope('global');
+  }, []);
+
+  const visibleSkills = useMemo(
+    () => skills.filter((skill) => skill.userVisible !== false),
     [skills],
   );
+  const categories = useMemo(() => skillCategories(visibleSkills), [visibleSkills]);
+  const selectedSkill = skills.find((skill) => skill.id === selectedSkillId);
 
-  const filtered = skills.filter((skill) => {
+  const filtered = visibleSkills.filter((skill) => {
     const normalized = query.trim().toLowerCase();
     return (
       (!normalized ||
@@ -54,11 +85,11 @@ export function SkillsPage() {
         skill.description.toLowerCase().includes(normalized)) &&
       (source === 'all' || skill.source === source) &&
       (status === 'all' || (status === 'enabled' ? skill.enabled : !skill.enabled)) &&
-      (category === '全部分类' || skill.category === category)
+      (category === 'all' || skill.category === category)
     );
   });
 
-  const generatedSkill = `---\nname: ${skillName || 'my-skill'}\ndescription: ${description || '描述这个技能的能力'}\nwhen_to_use: ${whenToUse || '说明什么时候使用'}\nallow_implicit_invocation: ${slash}\n---\n\n${content || '# 工作流程\\n\\n在这里编写技能正文。'}`;
+  const generatedSkill = `---\nname: ${skillName || 'my-skill'}\ndescription: ${description || '描述这个技能的能力'}\nwhen_to_use: ${whenToUse || '说明什么时候使用'}\nuser-invocable: ${slash}\nallow_implicit_invocation: ${implicit}\n---\n\n${content || '# 工作流程\\n\\n在这里编写技能正文。'}`;
 
   const createSkill = () => {
     if (!/^[a-z0-9-]+$/.test(skillName)) {
@@ -70,10 +101,12 @@ export function SkillsPage() {
       description,
       whenToUse,
       content,
-      source: 'global',
+      source: installScope === 'project' && projectId ? 'project' : 'global',
+      ...(installScope === 'project' && projectId ? { projectId } : {}),
       category: '自定义',
       enabled: true,
       slash,
+      implicit,
     });
     setWizardOpen(false);
     setInstallOpen(false);
@@ -85,12 +118,51 @@ export function SkillsPage() {
   };
 
   const importDirectory = async () => {
+    const bridge = detectDesktopBridge();
+    if (
+      bridge.kind !== 'browser' &&
+      bridge.capabilities.nativeDialogs &&
+      bridge.capabilities.nativeFileSystem
+    ) {
+      try {
+        const selection = await selectDesktopPath(
+          'directory',
+          '选择技能目录',
+        );
+        if (selection.canceled || !selection.path) return;
+        const loaded = await loadDesktopSkillDirectory(selection.path);
+        const skill = addSkill({
+          name: loaded.name,
+          description: loaded.description,
+          whenToUse: loaded.whenToUse,
+          content: loaded.content,
+          resources: loaded.resources,
+          source:
+            installScope === 'project' && projectId ? 'project' : 'global',
+          ...(installScope === 'project' && projectId ? { projectId } : {}),
+          category: loaded.category,
+          enabled: true,
+          slash: loaded.slash,
+          implicit: loaded.implicit,
+        });
+        await storeSkillResourceSnapshot(skill.id, loaded.resourceContents);
+        setInstallOpen(false);
+        pushToast(
+          `技能「${loaded.name}」已安装，包含 ${loaded.resources.length} 个资源文件。`,
+          'success',
+        );
+      } catch (error) {
+        pushToast(
+          error instanceof Error ? error.message : String(error),
+          'error',
+          '安装失败',
+        );
+      }
+      return;
+    }
     const picker = (
       window as Window & {
-        showDirectoryPicker?: () => Promise<{
-          name: string;
-          getFileHandle: (name: string) => Promise<{ getFile: () => Promise<File> }>;
-        }>;
+        showDirectoryPicker?: () => Promise<FileSystemDirectoryHandle>;
       }
     ).showDirectoryPicker;
     if (!picker) {
@@ -99,25 +171,27 @@ export function SkillsPage() {
     }
     try {
       const directory = await picker();
-      const file = await (await directory.getFileHandle('skill.md')).getFile();
-      const text = await file.text();
-      const name = directory.name
-        .toLowerCase()
-        .replace(/[^a-z0-9-]/g, '-')
-        .replace(/^-+|-+$/g, '');
-      if (!name) throw new Error('目录名不符合技能命名要求');
-      addSkill({
-        name,
-        description: text.match(/^description:\s*(.+)$/m)?.[1]?.trim() ?? '本地目录技能',
-        whenToUse: text.match(/^when_to_use:\s*(.+)$/m)?.[1]?.trim() ?? '',
-        content: text,
-        source: 'global',
-        category: '导入',
+      const loaded = await loadSkillDirectory(directory);
+      const skill = addSkill({
+        name: loaded.name,
+        description: loaded.description,
+        whenToUse: loaded.whenToUse,
+        content: loaded.content,
+        resources: loaded.resources,
+        source: installScope === 'project' && projectId ? 'project' : 'global',
+        ...(installScope === 'project' && projectId ? { projectId } : {}),
+        category: loaded.category,
         enabled: true,
-        slash: true,
+        slash: loaded.slash,
+        implicit: loaded.implicit,
       });
+      await storeSkillDirectoryHandle(skill.id, directory);
+      await storeSkillResourceSnapshot(skill.id, loaded.resourceContents);
       setInstallOpen(false);
-      pushToast(`技能「${name}」已从本地目录安装。`, 'success');
+      pushToast(
+        `技能「${loaded.name}」已安装，包含 ${loaded.resources.length} 个资源文件。`,
+        'success',
+      );
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') return;
       pushToast(error instanceof Error ? error.message : String(error), 'error', '安装失败');
@@ -125,152 +199,162 @@ export function SkillsPage() {
   };
 
   return (
-    <main className="uw-workspace-page h-full overflow-y-auto bg-white px-8 py-7 text-zinc-900 dark:bg-[#09090b] dark:text-zinc-100">
-      <div className="mx-auto max-w-4xl">
-        <header className="flex items-start justify-between gap-4">
+    <main
+      aria-label="技能"
+      className="uw-workspace-page h-full overflow-y-auto px-10 py-8 text-zinc-100"
+    >
+      <div className="flex w-full flex-col gap-9">
+        <header className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-semibold tracking-[-.02em]">技能</h1>
-            <p className="mt-1 text-sm text-zinc-500">通过任务专用技能扩展 UW</p>
+            <h1 className="text-2xl font-medium leading-8">技能</h1>
+            <p className="mt-2 text-sm text-zinc-400">通过任务专用技能扩展 UW</p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex gap-2">
             <button
               type="button"
-              onClick={() => pushToast('技能列表已刷新。', 'success')}
-              className="inline-flex h-10 items-center gap-2 rounded-lg border border-zinc-200 px-3 text-sm text-zinc-600 hover:bg-black/[.04] dark:border-white/10 dark:text-zinc-300 dark:hover:bg-white/[.05]"
+              aria-label="刷新技能"
+              onClick={() => {
+                void Promise.resolve(
+                  useSkillsStore.persist.rehydrate(),
+                ).then(() => {
+                  pushToast('技能列表已刷新。', 'success');
+                });
+              }}
+              className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-white/5 px-3 text-sm text-zinc-300 transition-colors hover:bg-white/10"
             >
-              <RefreshCw size={15} />
+              <RefreshCw size={16} />
               刷新
             </button>
             <button
               type="button"
               onClick={() => setInstallOpen(true)}
-              className="inline-flex h-10 items-center gap-2 rounded-lg bg-zinc-900 px-3 text-sm font-medium text-white hover:bg-zinc-700 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
+              className="inline-flex h-10 items-center gap-2 rounded-xl bg-white px-4 text-sm font-medium text-zinc-900 transition-colors hover:bg-zinc-200"
             >
-              <Sparkles size={15} />
+              <Sparkles size={16} />
               安装技能
             </button>
           </div>
         </header>
 
-        <section className="mt-7 border-t border-zinc-200 pt-5 dark:border-white/10">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="text-sm font-semibold">
-              已安装 <span className="ml-1 text-zinc-400">{skills.length}</span>
+        <section aria-label="已安装技能">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-base font-medium">
+              已安装{' '}
+              <span
+                aria-live="polite"
+                className="ml-1 text-sm font-normal text-zinc-400"
+              >
+                {visibleSkills.length}
+              </span>
             </h2>
             <button
               type="button"
               onClick={() => {
-                restoreBuiltInSkills();
-                pushToast('已恢复程序内置技能。', 'success');
+                void restoreBuiltInSkills().then(() => {
+                  pushToast('已恢复程序内置技能。', 'success');
+                });
               }}
-              className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-xs text-zinc-500 hover:bg-black/5 hover:text-zinc-900 dark:hover:bg-white/[.06] dark:hover:text-zinc-100"
+              className="inline-flex items-center gap-1.5 rounded-md text-xs text-zinc-400 hover:text-zinc-100"
             >
               <RefreshCw size={13} />
               恢复内置技能
             </button>
           </div>
 
-          <div className="mt-4 flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setCategory('all')}
+              className={`rounded-full px-3 py-1.5 text-xs transition-colors ${
+                category === 'all'
+                  ? 'bg-white text-zinc-900'
+                  : 'bg-white/5 text-zinc-400 hover:bg-white/10'
+              }`}
+            >
+              全部分类
+            </button>
             {categories.map((item) => (
               <button
                 type="button"
-                key={item}
-                onClick={() => setCategory(item)}
-                className={`rounded-lg px-3 py-1.5 text-xs transition-colors ${
-                  category === item
-                    ? 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-900'
-                    : 'bg-black/[.04] text-zinc-500 hover:bg-black/[.07] dark:bg-white/[.06] dark:text-zinc-400 dark:hover:bg-white/[.1]'
+                key={item.id}
+                onClick={() => setCategory(item.id)}
+                className={`rounded-full px-3 py-1.5 text-xs transition-colors ${
+                  category === item.id
+                    ? 'bg-white text-zinc-900'
+                    : 'bg-white/5 text-zinc-400 hover:bg-white/10'
                 }`}
               >
-                {item}
+                {item.label}
               </button>
             ))}
           </div>
 
-          <div className="mt-4 flex flex-wrap items-center gap-2">
-            <label className="flex h-9 min-w-[220px] flex-1 items-center gap-2 rounded-lg border border-zinc-200 px-2.5 text-zinc-400 dark:border-white/10">
-              <Search size={14} />
+          <div className="mb-5 mt-4 flex flex-wrap gap-2">
+            <div className="relative min-w-[180px] flex-1 text-zinc-400">
+              <Search
+                size={16}
+                className="pointer-events-none absolute left-3 top-3"
+              />
               <input
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 aria-label="搜索技能"
-                placeholder="搜索技能"
-                className="h-full min-w-0 flex-1 bg-transparent text-sm text-zinc-800 outline-none dark:text-zinc-200"
+                placeholder="搜索名称、描述或分类"
+                className="h-10 w-full rounded-xl bg-white/5 pl-9 pr-9 text-sm outline-none placeholder:text-zinc-500 focus-visible:ring-2 focus-visible:ring-violet-400"
               />
-            </label>
-            <Popover
-              open={sourceOpen}
-              onClose={() => setSourceOpen(false)}
-              align="right"
-              className="w-[180px]"
-              trigger={
+              {query && (
                 <button
                   type="button"
-                  aria-label="技能来源"
-                  onClick={() => setSourceOpen((current) => !current)}
-                  className="inline-flex h-9 items-center gap-2 rounded-lg border border-zinc-200 px-3 text-xs text-zinc-500 dark:border-white/10 dark:text-zinc-400"
+                  aria-label="清空技能搜索"
+                  onClick={() => setQuery('')}
+                  className="absolute right-2 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded-md text-zinc-500 hover:bg-white/10 hover:text-zinc-200"
                 >
-                  {source === 'all'
-                    ? '全部来源'
-                    : source === 'built-in'
-                      ? '内置'
-                      : source === 'global'
-                        ? '全局自定义'
-                        : '项目自定义'}
-                  <ChevronDown size={12} />
+                  <X size={13} />
                 </button>
-              }
+              )}
+            </div>
+            <select
+              aria-label="技能来源"
+              value={source === 'built-in' ? 'bundled' : source}
+              onChange={(event) => {
+                const value = event.target.value;
+                setSource(
+                  value === 'bundled'
+                    ? 'built-in'
+                    : (value as typeof source),
+                );
+              }}
+              className="inline-flex h-10 shrink-0 items-center justify-center rounded-xl bg-black/[.04] px-3 text-sm text-zinc-600 transition-colors hover:bg-black/[.07] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 dark:bg-white/5 dark:text-zinc-300 dark:hover:bg-white/10"
             >
-              {[
+              {([
                 ['all', '全部来源'],
-                ['built-in', '内置'],
+                ['bundled', '内置'],
                 ['global', '全局自定义'],
                 ['project', '项目自定义'],
-              ].map(([value, label]) => (
-                <MenuItem
-                  key={value}
-                  title={label}
-                  selected={source === value}
-                  onClick={() => {
-                    setSource(value as typeof source);
-                    setSourceOpen(false);
-                  }}
-                />
+              ] as const).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
               ))}
-            </Popover>
-            <Popover
-              open={statusOpen}
-              onClose={() => setStatusOpen(false)}
-              align="right"
-              className="w-[160px]"
-              trigger={
-                <button
-                  type="button"
-                  aria-label="技能启用状态"
-                  onClick={() => setStatusOpen((current) => !current)}
-                  className="inline-flex h-9 items-center gap-2 rounded-lg border border-zinc-200 px-3 text-xs text-zinc-500 dark:border-white/10 dark:text-zinc-400"
-                >
-                  {status === 'all' ? '全部状态' : status === 'enabled' ? '已启用' : '已停用'}
-                  <ChevronDown size={12} />
-                </button>
+            </select>
+            <select
+              aria-label="技能启用状态"
+              value={status}
+              onChange={(event) =>
+                setStatus(event.target.value as typeof status)
               }
+              className="inline-flex h-10 shrink-0 items-center justify-center rounded-xl bg-black/[.04] px-3 text-sm text-zinc-600 transition-colors hover:bg-black/[.07] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 dark:bg-white/5 dark:text-zinc-300 dark:hover:bg-white/10"
             >
-              {[
+              {([
                 ['all', '全部状态'],
                 ['enabled', '已启用'],
                 ['disabled', '已停用'],
-              ].map(([value, label]) => (
-                <MenuItem
-                  key={value}
-                  title={label}
-                  selected={status === value}
-                  onClick={() => {
-                    setStatus(value as typeof status);
-                    setStatusOpen(false);
-                  }}
-                />
+              ] as const).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
               ))}
-            </Popover>
+            </select>
           </div>
 
           {filtered.length === 0 ? (
@@ -282,59 +366,181 @@ export function SkillsPage() {
               <p className="mt-1.5 text-xs text-zinc-500">安装自己的技能，或恢复程序内置技能。</p>
             </div>
           ) : (
-            <div className="mt-4 grid gap-2 md:grid-cols-2">
-              {filtered.map((skill) => (
-                <article
-                  key={skill.id}
-                  className="group rounded-xl border border-zinc-200 bg-white p-4 dark:border-white/10 dark:bg-white/[.025]"
-                >
-                  <div className="flex items-start gap-3">
-                    <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-violet-500/10 text-violet-500">
-                      <Sparkles size={17} />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <h3 className="truncate text-sm font-semibold">{skill.name}</h3>
-                        {skill.slash && (
-                          <span className="rounded bg-black/5 px-1.5 py-0.5 font-mono text-[9px] text-zinc-500 dark:bg-white/10">
-                            /
-                          </span>
-                        )}
-                      </div>
-                      <p className="mt-1 line-clamp-2 text-xs leading-5 text-zinc-500">
-                        {skill.description || skill.whenToUse}
-                      </p>
-                      <div className="mt-2 text-[10px] text-zinc-400">
-                        {skill.source === 'built-in'
-                          ? '内置'
-                          : skill.source === 'global'
-                            ? '全局自定义'
-                            : '项目自定义'}{' '}
-                        · {skill.category}
-                      </div>
-                    </div>
-                    <Switch
-                      checked={skill.enabled}
-                      onChange={(checked) => updateSkill(skill.id, { enabled: checked })}
-                      label={`启用技能 ${skill.name}`}
-                    />
-                  </div>
-                  <div className="mt-3 flex justify-end">
-                    <button
-                      type="button"
-                      aria-label={`删除技能 ${skill.name}`}
-                      onClick={() => removeSkill(skill.id)}
-                      className="grid size-7 place-items-center rounded-md text-zinc-400 opacity-0 hover:bg-rose-500/10 hover:text-rose-500 group-hover:opacity-100"
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+              {filtered.map((skill) => {
+                const displayName = skill.displayName || skill.name;
+                return (
+                  <button
+                    key={skill.id}
+                    type="button"
+                    aria-label={`查看技能 ${displayName}`}
+                    title={`${displayName} · ${skillCategoryLabel(skill.category)} · ${
+                      skill.source === 'built-in'
+                        ? '内置'
+                        : skill.source === 'global'
+                          ? '全局自定义'
+                          : '项目自定义'
+                    } · ${skill.enabled ? '已启用' : '已停用'}`}
+                    onClick={() => setSelectedSkillId(skill.id)}
+                    className="flex min-h-[148px] min-w-0 flex-col rounded-2xl border border-white/[.04] bg-white/[.045] p-4 text-left transition duration-200 hover:-translate-y-0.5 hover:bg-white/[.075] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 motion-reduce:transform-none"
+                  >
+                  <span className="flex w-full items-center gap-3">
+                    <span
+                      aria-hidden="true"
+                      className="relative block size-8 shrink-0 overflow-hidden rounded-[25%]"
                     >
-                      <Trash2 size={13} />
-                    </button>
-                  </div>
-                </article>
-              ))}
+                      <img
+                        src="/icons/tapnow-skills/background.png"
+                        alt=""
+                        draggable={false}
+                        className="absolute inset-0 h-full w-full object-cover"
+                      />
+                    </span>
+                    <span className="min-w-0 flex-1 truncate text-[15px] font-medium leading-5">
+                      {displayName}
+                    </span>
+                    {skill.enabled && (
+                      <Check
+                        size={16}
+                        aria-hidden="true"
+                        className="shrink-0 text-zinc-400"
+                      />
+                    )}
+                  </span>
+                  <span className="mt-3 line-clamp-3 text-sm leading-5 text-zinc-400">
+                    {skill.description || skill.whenToUse}
+                  </span>
+                  <span className="sr-only">
+                    {skill.enabled ? '已启用' : '已停用'}
+                  </span>
+                  </button>
+                );
+              })}
             </div>
           )}
         </section>
       </div>
+
+      <Modal
+        open={Boolean(selectedSkill)}
+        onClose={() => {
+          setSelectedSkillId('');
+          setSkillMenuOpen(false);
+        }}
+        showCloseButton={false}
+        ariaLabel="对话框"
+        width="max-w-xl"
+        className="border-white/10 bg-[#1d1d1d] text-zinc-100 shadow-2xl"
+        overlayClassName="items-center justify-center bg-black/60 backdrop-blur-sm"
+      >
+        {selectedSkill && (
+          <div className="flex max-h-[85vh] flex-col">
+            <div className="flex items-start justify-between gap-4 p-6 pb-0">
+              <div className="flex items-center gap-3">
+                <span
+                  aria-hidden="true"
+                  className="relative block size-12 shrink-0 overflow-hidden rounded-[25%]"
+                >
+                  <img
+                    src="/icons/tapnow-skills/background.png"
+                    alt=""
+                    draggable={false}
+                    className="absolute inset-0 h-full w-full object-cover"
+                  />
+                </span>
+                <div
+                  title={selectedSkill.enabled ? '停用技能' : '启用技能'}
+                  className="mr-1 flex h-9 items-center gap-2 rounded-lg px-1 text-xs text-zinc-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400"
+                >
+                  <Switch
+                    checked={selectedSkill.enabled}
+                    onChange={(checked) =>
+                      updateSkill(selectedSkill.id, { enabled: checked })
+                    }
+                    label={`启用技能 ${selectedSkill.name}`}
+                  />
+                  {selectedSkill.enabled ? '已启用' : '已停用'}
+                </div>
+              </div>
+              <div className="flex items-center gap-1">
+                <div className="relative">
+                  <button
+                    type="button"
+                    aria-label="更多技能操作"
+                    onClick={() => setSkillMenuOpen((open) => !open)}
+                    className="flex size-9 items-center justify-center rounded-lg text-zinc-400 hover:bg-white/10 hover:text-zinc-100"
+                  >
+                    <MoreHorizontal size={17} />
+                  </button>
+                  {skillMenuOpen && (
+                    <div className="absolute right-0 top-10 z-10 w-40 rounded-xl border border-white/10 bg-[#242424] p-1 shadow-2xl">
+                      <button
+                        type="button"
+                        aria-label={`删除技能 ${selectedSkill.name}`}
+                        onClick={() => {
+                          removeSkill(selectedSkill.id);
+                          setSelectedSkillId('');
+                          setSkillMenuOpen(false);
+                        }}
+                        className="flex h-9 w-full items-center gap-2 rounded-lg px-2.5 text-left text-xs text-rose-300 hover:bg-rose-500/10"
+                      >
+                        <Trash2 size={14} />
+                        删除技能
+                      </button>
+                    </div>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  aria-label="关闭技能详情"
+                  onClick={() => {
+                    setSelectedSkillId('');
+                    setSkillMenuOpen(false);
+                  }}
+                  className="flex size-9 items-center justify-center rounded-lg text-zinc-400 hover:bg-white/10 hover:text-zinc-100"
+                >
+                  <X size={17} />
+                </button>
+              </div>
+            </div>
+            <div className="overflow-y-auto p-6 pt-5">
+              <h2 className="break-words text-2xl font-medium leading-8">
+                {selectedSkill.displayName || selectedSkill.name}
+              </h2>
+              <p className="mt-3 text-sm leading-6 text-zinc-300">
+                {selectedSkill.description || selectedSkill.whenToUse}
+              </p>
+              <div className="mt-5 grid grid-cols-[48px_1fr] gap-y-2 text-xs">
+                <span className="text-zinc-500">来源</span>
+                <span className="text-zinc-200">
+                  {selectedSkill.source === 'built-in'
+                    ? '内置'
+                    : selectedSkill.source === 'global'
+                      ? '全局自定义'
+                      : '项目自定义'}
+                </span>
+                <span className="text-zinc-500">分类</span>
+                <span className="text-zinc-200">
+                  {skillCategoryLabel(selectedSkill.category)}
+                </span>
+              </div>
+              <code className="mt-5 block rounded-xl bg-white/[.04] px-3 py-2.5 text-xs text-zinc-300">
+                {selectedSkill.name}
+              </code>
+              <p className="mt-4 text-xs leading-5 text-zinc-500">
+                {selectedSkill.source === 'built-in'
+                  ? '内置技能正文不开放编辑，删除后可在技能页恢复。'
+                  : `${selectedSkill.resources?.length ?? 0} 个资源文件`}
+              </p>
+              {selectedSkill.source !== 'built-in' && (
+                <pre className="mt-4 max-h-64 overflow-auto whitespace-pre-wrap rounded-xl bg-black/30 p-3 text-xs leading-5 text-zinc-300">
+                  {selectedSkill.content}
+                </pre>
+              )}
+            </div>
+          </div>
+        )}
+      </Modal>
 
       <Modal
         open={installOpen}
@@ -348,6 +554,26 @@ export function SkillsPage() {
         <div className="p-5">
           {!wizardOpen ? (
             <>
+              <div className="mb-4 flex items-center gap-2 rounded-lg bg-black/[.035] p-1 dark:bg-white/[.05]">
+                {[
+                  ['global', '全局技能'],
+                  ['project', '当前项目'],
+                ].map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    disabled={value === 'project' && !projectId}
+                    onClick={() => setInstallScope(value as typeof installScope)}
+                    className={`h-8 flex-1 rounded-md text-xs transition-colors ${
+                      installScope === value
+                        ? 'bg-white text-zinc-900 shadow-sm dark:bg-white/10 dark:text-white'
+                        : 'text-zinc-500 disabled:cursor-not-allowed disabled:opacity-40'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
               <div className="grid grid-cols-3 gap-3">
                 <InstallMethod
                   icon={<FolderOpen size={20} />}
@@ -374,19 +600,29 @@ export function SkillsPage() {
                   const file = event.target.files?.[0];
                   if (!file) return;
                   const text = await file.text();
-                  const name = file.name.replace(/\.md$/i, '').toLowerCase().replace(/[^a-z0-9-]/g, '-');
+                  const parsed = parseSkillMarkdown(
+                    text,
+                    file.name.replace(/\.md$/i, ''),
+                  );
                   addSkill({
-                    name,
-                    description: text.slice(0, 100),
-                    whenToUse: '从 Markdown 文件导入',
-                    content: text,
-                    source: 'global',
-                    category: '导入',
+                    name: parsed.name,
+                    description: parsed.description,
+                    whenToUse: parsed.whenToUse,
+                    content: parsed.content,
+                    source:
+                      installScope === 'project' && projectId
+                        ? 'project'
+                        : 'global',
+                    ...(installScope === 'project' && projectId
+                      ? { projectId }
+                      : {}),
+                    category: parsed.category,
                     enabled: true,
-                    slash: true,
+                    slash: parsed.slash,
+                    implicit: parsed.implicit,
                   });
                   setInstallOpen(false);
-                  pushToast(`技能「${name}」已导入。`, 'success');
+                  pushToast(`技能「${parsed.name}」已导入。`, 'success');
                   event.target.value = '';
                 }}
               />
@@ -432,6 +668,14 @@ export function SkillsPage() {
               <div className="flex items-center justify-between rounded-lg border border-zinc-200 px-3 py-2.5 dark:border-white/10">
                 <span className="text-sm">允许用户通过 / 调用</span>
                 <Switch checked={slash} onChange={setSlash} label="允许通过斜杠调用" />
+              </div>
+              <div className="flex items-center justify-between rounded-lg border border-zinc-200 px-3 py-2.5 dark:border-white/10">
+                <span className="text-sm">允许 Agent 按场景自动调用</span>
+                <Switch
+                  checked={implicit}
+                  onChange={setImplicit}
+                  label="允许 Agent 自动调用"
+                />
               </div>
               <Field label="正文 (Markdown,可使用 {{file:rel/path}} 引用嵌套资源)">
                 <textarea

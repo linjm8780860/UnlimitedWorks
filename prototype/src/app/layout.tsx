@@ -15,7 +15,11 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="zh-CN">
+    <html
+      lang="en"
+      className="theme-dark"
+      data-uw-theme="dark"
+    >
       <body>{children}</body>
     </html>
   );

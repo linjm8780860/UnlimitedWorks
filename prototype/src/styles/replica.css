@@ -1,11 +1,10 @@
 :root {
-  color-scheme: dark;
-  --uw-canvas-bg: #111113;
-  --uw-canvas-dot: rgba(255, 255, 255, 0.12);
+  --uw-canvas-bg: #09090b;
+  --uw-canvas-dot: rgba(39, 39, 42, 0.85);
 }
 
 [data-uw-theme='light'] {
-  color-scheme: light;
+  --uw-canvas-bg: #f4f4f5;
 }
 
 body {
@@ -13,7 +12,46 @@ body {
   min-width: 320px;
   min-height: 100vh;
   overflow: hidden;
-  font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-family:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+    'Helvetica Neue', Arial, sans-serif;
+}
+
+.uw-system-font {
+  font-family:
+    -apple-system, 'system-ui', 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+}
+
+.uw-composer-system {
+  font-family:
+    -apple-system, 'system-ui', 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.uw-rich-composer-editor[data-editor-variant='node']:empty::before {
+  content: attr(data-placeholder);
+  color: rgba(161, 161, 170, 0.5);
+  pointer-events: none;
+}
+
+html.theme-dark,
+html.theme-dark body {
+  background: #09090b;
+  color: rgb(244 244 245);
+}
+
+html.theme-light,
+html.theme-light body {
+  background: #f4f4f5;
+  color: rgb(24 24 27);
+}
+
+html.theme-dark,
+html.theme-light {
+  color-scheme: normal;
 }
 
 button,
@@ -41,7 +79,19 @@ select:focus-visible {
 }
 
 .uw-workspace-content {
-  background: transparent !important;
+  background: #f4f4f5 !important;
+}
+
+[data-theme='dark'] .uw-workspace-content {
+  background: #151517 !important;
+}
+
+.uw-workspace-page {
+  background-color: #f4f4f5;
+}
+
+[data-theme='dark'] .uw-workspace-page {
+  background-color: #151517;
 }
 
 .uw-canvas-workspace {
@@ -49,6 +99,35 @@ select:focus-visible {
   inset: auto !important;
   width: 100%;
   height: 100%;
+}
+
+[data-canvas-surface] {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+[data-canvas-surface] input,
+[data-canvas-surface] textarea,
+[data-canvas-surface] select,
+[data-canvas-surface] [contenteditable='true'] {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/*
+ * Do not promote the 8000x8000 canvas world with will-change or translate3d.
+ * At high device-pixel ratios that oversized layer can exceed compositor tile
+ * limits, producing black regions and intermittent node disappearance.
+ */
+
+/*
+ * Canvas nodes are transformed inside a scaled world. Backdrop filters in these
+ * moving layers can sample and spread a node surface across the whole canvas in
+ * Chromium, so glass-like node chrome uses opaque backgrounds instead.
+ */
+[data-canvas-node-frame] * {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
 }
 
 [data-theme='dark'] .uw-workspace {
@@ -67,7 +146,7 @@ select:focus-visible {
 
 [data-theme='dark'] header[data-testid='window-titlebar'] {
   border-color: rgba(255, 255, 255, 0.06);
-  background: #111;
+  background: #1b1b1c;
   color: rgb(212 212 216);
 }
 
@@ -79,7 +158,7 @@ select:focus-visible {
 
 [data-theme='dark'] #workspace-sidebar {
   border-color: rgba(255, 255, 255, 0.06);
-  background: #141414;
+  background: #1b1b1c;
 }
 
 [data-theme='light'] .uw-canvas-workspace {
@@ -87,8 +166,14 @@ select:focus-visible {
 }
 
 .uw-workspace-page {
-  scrollbar-width: thin;
+  scrollbar-width: none;
   scrollbar-color: rgba(113, 113, 122, 0.3) transparent;
+  overflow-y: overlay;
+}
+
+.uw-workspace-page::-webkit-scrollbar {
+  width: 0;
+  height: 0;
 }
 
 .uw-workspace-dots {
@@ -101,13 +186,13 @@ select:focus-visible {
 }
 
 .uw-canvas-dots {
-  background-image: radial-gradient(circle, var(--uw-canvas-dot) 0.8px, transparent 1px);
-  background-size: 24px 24px;
+  background-image: radial-gradient(circle, var(--uw-canvas-dot) 1.35px, transparent 1.35px);
+  background-size: 30px 30px;
 }
 
 .uw-canvas-dots-small {
-  background-image: radial-gradient(circle, var(--uw-canvas-dot) 0.6px, transparent 0.85px);
-  background-size: 16px 16px;
+  background-image: radial-gradient(circle, var(--uw-canvas-dot) 1px, transparent 1px);
+  background-size: 15px 15px;
 }
 
 [data-theme='light'] .uw-canvas-dots,
@@ -115,15 +200,18 @@ select:focus-visible {
   --uw-canvas-dot: rgba(63, 63, 70, 0.16);
 }
 
-.uw-canvas-world {
-  will-change: transform;
-}
-
 .uw-minimap-grid {
   background-image:
-    linear-gradient(rgba(113, 113, 122, 0.16) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(113, 113, 122, 0.16) 1px, transparent 1px);
-  background-size: 18px 18px;
+    radial-gradient(circle, rgba(255, 255, 255, 0.018) 0.65px, transparent 0.85px);
+  background-size: 16px 16px;
+}
+
+.uw-minimap-surface {
+  background: #f4f4f5;
+}
+
+[data-theme='dark'] .uw-minimap-surface {
+  background: #060607;
 }
 
 .uw-stage-grid {
@@ -133,6 +221,132 @@ select:focus-visible {
   background-size: 28px 28px;
   transform: perspective(500px) rotateX(58deg) scale(1.8);
   transform-origin: center;
+}
+
+.uw-textref-chip,
+.uw-markerref-chip,
+.uw-imageref-chip,
+.uw-audioref-chip,
+.uw-videoref-chip,
+.uw-skillref-chip {
+  display: inline-flex;
+  box-sizing: border-box;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  margin: 0 1px;
+  border: 1px solid rgba(161, 161, 170, 0.28);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 22px;
+  padding: 0 2px;
+  vertical-align: middle;
+  user-select: none;
+}
+
+.uw-textref-chip,
+.uw-markerref-chip,
+.uw-imageref-chip,
+.uw-audioref-chip,
+.uw-videoref-chip,
+.uw-skillref-chip {
+  position: relative;
+}
+
+.uw-textref-icon,
+.uw-markerref-icon,
+.uw-imageref-icon,
+.uw-audioref-icon,
+.uw-videoref-icon,
+.uw-skillref-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 14px;
+  width: 14px;
+  height: 14px;
+}
+
+.uw-textref-icon > svg,
+.uw-imageref-icon > svg,
+.uw-audioref-icon > svg,
+.uw-videoref-icon > svg,
+.uw-skillref-icon > svg {
+  width: 14px;
+  height: 14px;
+}
+
+.uw-textref-icon {
+  color: #059669;
+}
+
+[data-theme='dark'] .uw-textref-icon {
+  color: #6ee7b7;
+}
+
+.uw-imageref-thumb,
+.uw-videoref-thumb,
+.uw-markerref-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  object-fit: cover;
+}
+
+.uw-textref-title,
+.uw-markerref-title,
+.uw-imageref-title,
+.uw-audioref-title,
+.uw-videoref-title,
+.uw-skillref-title {
+  max-width: 320px;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.uw-chip-remove {
+  position: absolute;
+  display: none;
+  top: 50%;
+  left: 2px;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  border: 0;
+  border-radius: 4px;
+  background: rgba(24, 24, 27, 0.78);
+  color: #fff;
+  cursor: pointer;
+  font-size: 18px;
+  line-height: 1;
+  padding: 0;
+  transform: translateY(-50%);
+}
+
+.uw-textref-chip:hover .uw-chip-remove,
+.uw-markerref-chip:hover .uw-chip-remove,
+.uw-imageref-chip:hover .uw-chip-remove,
+.uw-audioref-chip:hover .uw-chip-remove,
+.uw-videoref-chip:hover .uw-chip-remove,
+.uw-skillref-chip:hover .uw-chip-remove {
+  display: inline-flex;
+}
+
+.uw-markerref-chip,
+.uw-markerref-chip .uw-markerref-icon {
+  color: var(--marker-color, currentColor);
+}
+
+.uw-ref-caret-anchor {
+  display: inline;
+  user-select: none;
 }
 
 .uw-node-color-emerald {
@@ -270,5 +484,28 @@ select:focus-visible {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+.uw-performance-mode [class*='backdrop-blur'] {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+.uw-performance-mode
+  .uw-canvas-world
+  > [data-canvas-node-frame]
+  [data-canvas-node-body] {
+  box-shadow: none !important;
+}
+
+.uw-performance-mode .uw-canvas-world [class*='shadow-2xl'] {
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18) !important;
+}
+
+.uw-settings-panel {
+  box-shadow:
+    0 0 0 0.5px rgba(255, 255, 255, 0.2),
+    0 3px 8px rgba(0, 0, 0, 0.04),
+    0 0 20px rgba(0, 0, 0, 0.05);
 }
 

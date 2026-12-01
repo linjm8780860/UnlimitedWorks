@@ -1,5 +1,9 @@
 import { NextResponse } from 'next/server';
-import { normalizeImageEndpoint } from '@/lib/api';
+import {
+  normalizeImageEditEndpoint,
+  normalizeImageEndpoint,
+} from '@/lib/api';
+import { readMediaSource } from '@/lib/media-source.server';
 
 type RequestBody = {
   baseUrl?: string;
@@ -7,7 +11,21 @@ type RequestBody = {
   model?: string;
   prompt?: string;
   size?: string;
+  operation?: 'generate' | 'edit' | 'inpaint' | 'outpaint';
+  referenceImages?: string[];
+  mask?: string;
 };
+
+async function imageSourceToBlob(source: string) {
+  const media = await readMediaSource({
+    sourceUrl: source,
+    kind: 'image',
+    maxBytes: 25 * 1024 * 1024,
+  });
+  return new Blob([Uint8Array.from(media.bytes)], {
+    type: media.mimeType,
+  });
+}
 
 export async function POST(request: Request) {
   let body: RequestBody;
@@ -16,7 +34,14 @@ export async function POST(request: Request) {
   } catch {
     return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
   }
-  const endpoint = normalizeImageEndpoint(body.baseUrl ?? '');
+  const isEditOperation =
+    body.operation === 'edit' ||
+    body.operation === 'inpaint' ||
+    body.operation === 'outpaint' ||
+    Boolean(body.referenceImages?.length);
+  const endpoint = isEditOperation
+    ? normalizeImageEditEndpoint(body.baseUrl ?? '')
+    : normalizeImageEndpoint(body.baseUrl ?? '');
   const apiKey = body.apiKey?.trim();
   const model = body.model?.trim();
   const prompt = body.prompt?.trim();
@@ -35,22 +60,63 @@ export async function POST(request: Request) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 180_000);
   try {
-    const upstream = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model,
-        prompt,
-        size: body.size || '1024x1024',
-        n: 1,
-        response_format: 'b64_json',
-      }),
-      signal: controller.signal,
-      cache: 'no-store',
-    });
+    let upstream: Response;
+    if (isEditOperation) {
+      const referenceImages = (body.referenceImages ?? []).filter(Boolean);
+      if (referenceImages.length === 0) {
+        return NextResponse.json(
+          { error: 'Edit operations require at least one reference image' },
+          { status: 400 },
+        );
+      }
+      const form = new FormData();
+      form.set('model', model);
+      form.set('prompt', prompt);
+      form.set('size', body.size || '1024x1024');
+      form.set('n', '1');
+      form.set('response_format', 'b64_json');
+      const imageBlobs = await Promise.all(
+        referenceImages
+          .slice(0, 4)
+          .map((image) => imageSourceToBlob(image)),
+      );
+      imageBlobs.forEach((image, index) => {
+        form.append(
+          referenceImages.length === 1 ? 'image' : 'image[]',
+          image,
+          `reference-${index + 1}.png`,
+        );
+      });
+      if (body.mask) {
+        form.set('mask', await imageSourceToBlob(body.mask), 'mask.png');
+      }
+      upstream = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: form,
+        signal: controller.signal,
+        cache: 'no-store',
+      });
+    } else {
+      upstream = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          model,
+          prompt,
+          size: body.size || '1024x1024',
+          n: 1,
+          response_format: 'b64_json',
+        }),
+        signal: controller.signal,
+        cache: 'no-store',
+      });
+    }
     const payload = (await upstream.json()) as {
       data?: Array<{ b64_json?: string; url?: string }>;
       error?: { message?: string } | string;

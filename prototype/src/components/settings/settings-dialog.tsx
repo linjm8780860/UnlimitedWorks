@@ -12,7 +12,6 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import { useState } from 'react';
 import { useShellStore } from '@/features/app-shell/shell-store';
 import { useSettingsStore } from '@/features/settings/settings-store';
 import { ApiSettings } from '@/features/settings/sections/api-settings';
@@ -24,6 +23,7 @@ import {
   ProSettings,
   ProxySettings,
 } from '@/features/settings/sections/system-settings';
+import { AssetLibrarySettings } from '@/features/assets/asset-library-settings';
 
 type SettingsTab =
   | '通用'
@@ -60,26 +60,32 @@ const widthBySize = {
 export function SettingsDialog() {
   const settingsOpen = useShellStore((state) => state.settingsOpen);
   const closeSettings = useShellStore((state) => state.closeSettings);
-  const [tab, setTab] = useState<SettingsTab>('通用');
+  const tab = useShellStore((state) => state.settingsTab) as SettingsTab;
+  const setTab = useShellStore((state) => state.setSettingsTab);
   const settingsSize = useSettingsStore((state) => state.settingsSize);
 
   if (!settingsOpen) return null;
 
   return (
     <div
-      className="fixed inset-0 z-[225] flex items-center justify-center bg-black/30 px-3 py-3 backdrop-blur-[1px]"
+      data-settings-backdrop="1"
+      className="fixed inset-0 z-[225] flex items-center justify-center bg-[#151517] px-3 py-3"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) closeSettings();
       }}
     >
+      <div
+        data-settings-mask="1"
+        className="pointer-events-none absolute inset-0 bg-black/50"
+      />
       <section
         role="dialog"
         aria-modal="true"
         aria-label="设置"
-        className={`VOzbGW_panel uw-settings-panel flex h-[min(780px,calc(100vh-24px))] max-w-[calc(100vw-24px)] ${widthBySize[settingsSize]} overflow-hidden rounded-2xl border border-zinc-200 bg-white text-zinc-900 shadow-2xl dark:border-white/10 dark:bg-[#151515] dark:text-zinc-100`}
+        className={`VOzbGW_panel uw-settings-panel uw-system-font relative flex h-[min(800px,calc(100vh-24px))] max-w-[calc(100vw-24px)] ${widthBySize[settingsSize]} overflow-hidden rounded-[28px] bg-white text-[12px] leading-[18px] text-zinc-900 dark:bg-[#2c2c2e] dark:text-[#f9fafb]`}
       >
-        <nav className="VOzbGW_nav flex w-[188px] shrink-0 flex-col gap-[18px] border-r border-zinc-200/70 px-3 pb-4 pt-[22px] dark:border-white/10">
-          <div className="VOzbGW_navTitle px-3 text-xs font-semibold text-zinc-500">设置</div>
+        <nav className="VOzbGW_nav flex w-[188px] shrink-0 flex-col gap-[18px] px-3 pb-0 pt-[22px]">
+          <div className="VOzbGW_navTitle">设置</div>
           <div className="VOzbGW_navList flex flex-col gap-1">
             {settingsTabs.map((item) => {
               const Icon = item.icon;
@@ -88,31 +94,30 @@ export function SettingsDialog() {
                   key={item.id}
                   type="button"
                   onClick={() => setTab(item.id)}
-                  className={`flex h-9 items-center gap-2.5 rounded-lg px-3 text-left text-[13px] transition-colors ${
+                  aria-pressed={tab === item.id}
+                  className={`flex h-10 w-[164px] items-center gap-2 rounded-xl py-[9px] pl-3 pr-4 text-left text-sm font-normal leading-[22px] transition-colors ${
                     tab === item.id
-                      ? 'bg-black/[.06] font-medium text-zinc-950 dark:bg-white/[.09] dark:text-white'
-                      : 'text-zinc-500 hover:bg-black/[.04] hover:text-zinc-900 dark:hover:bg-white/[.05] dark:hover:text-zinc-200'
+                      ? 'bg-black/[.06] text-zinc-950 dark:bg-[#43454a] dark:text-[#f9fafb]'
+                      : 'text-zinc-500 hover:bg-black/[.04] hover:text-zinc-900 dark:text-[#f9fafb] dark:hover:bg-white/[.05]'
                   }`}
                 >
-                  <Icon size={15} />
+                  <Icon size={16} />
                   <span className="min-w-0 flex-1 truncate">{item.id}</span>
                 </button>
               );
             })}
           </div>
+        </nav>
+        <div className="VOzbGW_content flex min-w-0 flex-1 flex-col">
           <button
             type="button"
             onClick={closeSettings}
-            className="mt-auto flex h-9 items-center gap-2.5 rounded-lg px-3 text-[13px] text-zinc-500 hover:bg-black/[.04] dark:hover:bg-white/[.05]"
+            title="关闭"
+            aria-label="关闭设置"
+            className="absolute right-3.5 top-5 z-10 grid size-7 place-items-center rounded-md text-zinc-500 hover:bg-black/[.05] dark:hover:bg-white/[.08]"
           >
             <X size={15} />
-            关闭
           </button>
-        </nav>
-        <div className="VOzbGW_content flex min-w-0 flex-1 flex-col">
-          <header className="VOzbGW_header flex shrink-0 items-center gap-2 border-b border-zinc-200/60 px-4 pb-2 pt-5 dark:border-white/10">
-            <h2 className="text-base font-semibold">{tab}</h2>
-          </header>
           <div className="min-h-0 flex-1 overflow-y-auto">
             {tab === '通用' && <GeneralSettings />}
             {tab === 'UW Harness' && <HarnessSettings />}
@@ -153,29 +158,6 @@ function HarnessSettings() {
         <p className="mt-2 text-xs leading-5 text-zinc-500">
           连接插件服务后可配置语言、外观和工作视图。
         </p>
-      </div>
-    </div>
-  );
-}
-
-function AssetLibrarySettings() {
-  return (
-    <div className="px-6 py-5">
-      <h3 className="text-sm font-semibold">资产库</h3>
-      <div className="mt-4 rounded-xl border border-amber-500/20 bg-amber-500/[.06] p-4">
-        <div className="flex items-center gap-2 text-sm font-medium">
-          <Sparkles size={15} className="text-amber-500" />
-          资产库（Pro）
-        </div>
-        <p className="mt-2 text-xs leading-5 text-zinc-500">
-          资产库仅 Pro 等级及以上可用。请先激活或升级后使用。
-        </p>
-        <button
-          type="button"
-          className="mt-3 h-8 rounded-lg bg-amber-500 px-3 text-xs font-medium text-white"
-        >
-          前往 UW Pro
-        </button>
       </div>
     </div>
   );

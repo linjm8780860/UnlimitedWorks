@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react';
 import type { CanvasDocument } from '@/lib/types';
+import { matchesShortcut } from '@/features/settings/keyboard-shortcuts';
 
 type CanvasKeyboardOptions = {
   document: CanvasDocument;
@@ -13,10 +14,20 @@ type CanvasKeyboardOptions = {
   cutSelection: () => void;
   duplicateSelected: (includeConnections?: boolean) => void;
   alignSelection: (axis: 'left') => void;
+  openAlignMenu: () => void;
+  openScaleMenu: () => void;
   normalizeSelectedSize: () => void;
   focusSelection: () => void;
   autoArrangeSelection: () => void;
   selectConnected: (all: boolean) => void;
+  groupSelection: () => void;
+  toggleGroupCollapse: () => void;
+  createComment: () => void;
+  toggleSplitConnectMode: () => void;
+  openWorkflowAssetMenu: () => void;
+  openAssetSelectMode: () => void;
+  toggleChatPanel: () => void;
+  toggleAssetPanel: () => void;
   undoDocument: () => void;
   redoDocument: () => void;
   onHelp: () => void;
@@ -41,10 +52,20 @@ export function useCanvasKeyboard({
   cutSelection,
   duplicateSelected,
   alignSelection,
+  openAlignMenu,
+  openScaleMenu,
   normalizeSelectedSize,
   focusSelection,
   autoArrangeSelection,
   selectConnected,
+  groupSelection,
+  toggleGroupCollapse,
+  createComment,
+  toggleSplitConnectMode,
+  openWorkflowAssetMenu,
+  openAssetSelectMode,
+  toggleChatPanel,
+  toggleAssetPanel,
   undoDocument,
   redoDocument,
   onHelp,
@@ -56,7 +77,7 @@ export function useCanvasKeyboard({
       const key = event.key.toLowerCase();
 
       if (
-        event.key === 'Delete' ||
+        matchesShortcut(event, 'deleteNodes') ||
         event.key === 'Backspace' ||
         (!cmd && key === 'x')
       ) {
@@ -68,50 +89,89 @@ export function useCanvasKeyboard({
         event.preventDefault();
         setSelectedIds(document.nodes.map((node) => node.id));
       }
-      if (cmd && key === 'c') {
+      if (matchesShortcut(event, 'copyNodes')) {
         event.preventDefault();
         copySelection();
       }
-      if (cmd && key === 'v') {
+      if (matchesShortcut(event, 'pasteNodes')) {
         event.preventDefault();
         pasteSelection();
       }
-      if (cmd && key === 'x') {
+      if (matchesShortcut(event, 'cutNodes')) {
         event.preventDefault();
         cutSelection();
       }
-      if ((cmd && key === 'd') || (!cmd && event.shiftKey && key === 'd')) {
+      if (
+        matchesShortcut(event, 'duplicateNodes') ||
+        matchesShortcut(event, 'duplicateNodesNoEdges')
+      ) {
         event.preventDefault();
-        duplicateSelected(!event.shiftKey);
+        duplicateSelected(matchesShortcut(event, 'duplicateNodes'));
       }
-      if (cmd && key === 'z') {
+      if (matchesShortcut(event, 'undo') || matchesShortcut(event, 'redo')) {
         event.preventDefault();
-        if (event.shiftKey) redoDocument();
+        if (matchesShortcut(event, 'redo')) redoDocument();
         else undoDocument();
       }
-      if (event.altKey && key === 'a') {
+      if (matchesShortcut(event, 'alignMenu')) {
         event.preventDefault();
-        alignSelection('left');
+        openAlignMenu();
       }
-      if (event.altKey && key === 's') {
+      if (matchesShortcut(event, 'scaleMenu')) {
         event.preventDefault();
-        normalizeSelectedSize();
+        openScaleMenu();
       }
-      if (!cmd && !event.altKey && key === 'f') {
+      if (matchesShortcut(event, 'focusNodes')) {
         event.preventDefault();
         focusSelection();
       }
-      if (!cmd && !event.altKey && key === 'q') {
+      if (matchesShortcut(event, 'autoArrange')) {
         event.preventDefault();
         autoArrangeSelection();
       }
-      if (!cmd && !event.altKey && key === 'l') {
+      if (matchesShortcut(event, 'autoArrangeExpand')) {
+        event.preventDefault();
+        autoArrangeSelection();
+      }
+      if (matchesShortcut(event, 'selectDirectlyConnected')) {
         event.preventDefault();
         selectConnected(false);
       }
-      if (cmd && key === 'l') {
+      if (matchesShortcut(event, 'selectAllConnected')) {
         event.preventDefault();
         selectConnected(true);
+      }
+      if (matchesShortcut(event, 'groupNodes')) {
+        event.preventDefault();
+        groupSelection();
+      }
+      if (matchesShortcut(event, 'collapseStack')) {
+        event.preventDefault();
+        toggleGroupCollapse();
+      }
+      if (matchesShortcut(event, 'createCommentBox')) {
+        event.preventDefault();
+        createComment();
+      }
+      if (matchesShortcut(event, 'separateMode')) {
+        event.preventDefault();
+        toggleSplitConnectMode();
+      }
+      if (matchesShortcut(event, 'workflowAssetMenu')) {
+        event.preventDefault();
+        openWorkflowAssetMenu();
+      }
+      if (matchesShortcut(event, 'assetSelectMode')) {
+        event.preventDefault();
+        openAssetSelectMode();
+      }
+      if (matchesShortcut(event, 'toggleChatPanel')) {
+        event.preventDefault();
+        toggleChatPanel();
+      }
+      if (matchesShortcut(event, 'toggleAssetPanel')) {
+        event.preventDefault();
+        toggleAssetPanel();
       }
       if (event.key === '?') onHelp();
     };
@@ -121,18 +181,28 @@ export function useCanvasKeyboard({
     alignSelection,
     autoArrangeSelection,
     copySelection,
+    createComment,
     cutSelection,
     deleteSelection,
     document.nodes,
     duplicateSelected,
     focusSelection,
+    groupSelection,
     normalizeSelectedSize,
+    openAlignMenu,
+    openScaleMenu,
     onHelp,
+    openAssetSelectMode,
+    openWorkflowAssetMenu,
     pasteSelection,
     redoDocument,
     selectConnected,
     selectedIds,
     setSelectedIds,
+    toggleSplitConnectMode,
+    toggleGroupCollapse,
+    toggleAssetPanel,
+    toggleChatPanel,
     undoDocument,
   ]);
 }

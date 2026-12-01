@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, type ReactNode } from 'react';
+import { useRef, type HTMLAttributes, type ReactNode } from 'react';
 import { useOutsidePointer } from '@/lib/hooks';
 
 export function Popover({
@@ -10,6 +10,8 @@ export function Popover({
   children,
   align = 'left',
   className = '',
+  wrapperClassName = '',
+  panelProps,
 }: {
   open: boolean;
   onClose: () => void;
@@ -17,15 +19,18 @@ export function Popover({
   children: ReactNode;
   align?: 'left' | 'right' | 'center';
   className?: string;
+  wrapperClassName?: string;
+  panelProps?: Omit<HTMLAttributes<HTMLDivElement>, 'className'>;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useOutsidePointer(ref, onClose, open);
 
   return (
-    <div ref={ref} className="relative min-w-0">
+    <div ref={ref} className={`relative min-w-0 ${wrapperClassName}`}>
       {trigger}
       {open && (
         <div
+          {...panelProps}
           className={`absolute top-full z-[210] mt-2 min-w-[220px] overflow-hidden rounded-xl border border-zinc-200 bg-white p-1.5 text-zinc-800 shadow-2xl dark:border-white/10 dark:bg-[#1b1b1d] dark:text-zinc-200 ${
             align === 'right'
               ? 'right-0'

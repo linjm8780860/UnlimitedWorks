@@ -1,5 +1,19 @@
 import type { CanvasDocument, CanvasNodeType, CanvasWorkspace } from '@/lib/types';
 
+const fullBleedCanvasNodeTypes = new Set<CanvasNodeType>([
+  'image-input',
+  'video-input',
+  'audio-input',
+  'image-gen',
+  'video-gen',
+  'audio-gen',
+  '3d-gen',
+]);
+
+export function canvasNodeUsesFullBleedBody(type: CanvasNodeType) {
+  return fullBleedCanvasNodeTypes.has(type);
+}
+
 export const nodeTypeCatalog: Array<{
   type: CanvasNodeType;
   label: string;
@@ -28,6 +42,15 @@ export const nodeTypeCatalog: Array<{
     model: '视频输入',
   },
   {
+    type: 'video-timeline',
+    label: '剪辑时间线',
+    icon: 'GalleryHorizontalEnd',
+    color: 'sky',
+    width: 960,
+    height: 104,
+    model: 'Timeline',
+  },
+  {
     type: 'audio-input',
     label: '音频输入',
     icon: 'AudioLines',
@@ -51,7 +74,7 @@ export const nodeTypeCatalog: Array<{
     icon: 'Image',
     color: 'violet',
     width: 420,
-    height: 360,
+    height: 280,
     model: 'GPT Image 2',
   },
   {
@@ -60,7 +83,7 @@ export const nodeTypeCatalog: Array<{
     icon: 'Clapperboard',
     color: 'rose',
     width: 420,
-    height: 320,
+    height: 280,
     model: 'Seedance 1.5 Pro',
   },
   {
@@ -77,17 +100,17 @@ export const nodeTypeCatalog: Array<{
     label: '3D生成',
     icon: 'Box',
     color: 'blue',
-    width: 440,
-    height: 340,
-    model: 'Hyper3d Gen2',
+    width: 420,
+    height: 280,
+    model: 'Seed 3D 2.0',
   },
   {
     type: 'stage',
     label: '导演台',
     icon: 'Clapperboard',
     color: 'orange',
-    width: 520,
-    height: 360,
+    width: 420,
+    height: 280,
     model: 'Scene',
   },
   {

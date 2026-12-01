@@ -4,6 +4,11 @@ import type {
   CanvasNode,
   CanvasWorkspace,
 } from '@/lib/types';
+import {
+  detectDesktopBridge,
+  loadDesktopCanvasWorkspace,
+  saveDesktopCanvasWorkspace,
+} from '@/platform/desktop-bridge';
 
 const DB_NAME = 'unlimited-works-canvas';
 const DB_VERSION = 1;
@@ -17,6 +22,7 @@ type StoredWorkspace = {
 };
 
 let writeChain = Promise.resolve();
+let hostWorkspaceRevision: string | undefined;
 
 function openDatabase() {
   return new Promise<IDBDatabase>((resolve, reject) => {
@@ -156,11 +162,40 @@ export async function loadCanvasWorkspace() {
 export function saveCanvasWorkspace(workspace: CanvasWorkspace) {
   writeChain = writeChain
     .catch(() => undefined)
-    .then(() => writeWorkspace(workspace));
+    .then(async () => {
+      if (detectDesktopBridge().capabilities.nativeCanvasDocuments) {
+        const receipt = await saveDesktopCanvasWorkspace(
+          workspace,
+          hostWorkspaceRevision,
+        );
+        hostWorkspaceRevision = receipt.revision;
+        return;
+      }
+      await writeWorkspace(workspace);
+    });
   return writeChain;
 }
 
 export async function loadOrMigrateCanvasWorkspace() {
+  if (detectDesktopBridge().capabilities.nativeCanvasDocuments) {
+    const snapshot = await loadDesktopCanvasWorkspace();
+    if (snapshot.exists) {
+      if (!snapshot.workspace || !isCanvasWorkspace(snapshot.workspace)) {
+        throw new Error('Desktop host returned an invalid Canvas workspace.');
+      }
+      hostWorkspaceRevision = snapshot.revision;
+      return snapshot.workspace;
+    }
+    const stored = await loadCanvasWorkspace();
+    if (stored) {
+      await saveCanvasWorkspace(stored);
+      return stored;
+    }
+    const legacy = readLegacyWorkspace();
+    if (!legacy) return null;
+    await saveCanvasWorkspace(legacy);
+    return legacy;
+  }
   const stored = await loadCanvasWorkspace();
   if (stored) return stored;
   const legacy = readLegacyWorkspace();

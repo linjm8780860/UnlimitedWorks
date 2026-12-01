@@ -9,15 +9,17 @@ import {
 import { createId } from '@/lib/id';
 import type { CanvasDocument, CanvasNode } from '@/lib/types';
 import { snapNodePosition } from './geometry';
-import type { SetCanvasDocument } from './use-canvas-documents';
+import type {
+  RecordCurrentDocument,
+  SetCanvasDocument,
+} from './use-canvas-documents';
 import { useCanvasTransientStore } from './canvas-transient-store';
+import { useCanvasConnectionDraftStore } from './canvas-connection-draft-store';
 
 type CanvasNodeInteractionOptions = {
   document: CanvasDocument;
   setDocument: SetCanvasDocument;
-  selectedIds: string[];
-  setSelectedIds: (ids: string[]) => void;
-  recordCurrentDocument: () => void;
+  recordCurrentDocument: RecordCurrentDocument;
   historyPausedRef: RefObject<boolean>;
 };
 
@@ -47,8 +49,6 @@ type ResizeState = {
 export function useCanvasNodeInteractions({
   document,
   setDocument,
-  selectedIds,
-  setSelectedIds,
   recordCurrentDocument,
   historyPausedRef,
 }: CanvasNodeInteractionOptions) {
@@ -57,9 +57,6 @@ export function useCanvasNodeInteractions({
   const startNodeDrag = useCallback(
     (event: ReactPointerEvent, node: CanvasNode) => {
       event.stopPropagation();
-      setSelectedIds(
-        event.shiftKey ? Array.from(new Set([...selectedIds, node.id])) : [node.id],
-      );
       const drag: DragState = {
         nodeId: node.id,
         startX: event.clientX,
@@ -73,9 +70,31 @@ export function useCanvasNodeInteractions({
       const transient = useCanvasTransientStore.getState();
       transient.clearGeometry(node.id);
       transient.clearGuides();
+      let animationFrame: number | null = null;
+      let pendingFrame: {
+        geometry: { x: number; y: number };
+        guides: { x?: number; y?: number };
+      } | null = null;
+      const flushFrame = () => {
+        animationFrame = null;
+        if (!pendingFrame) return;
+        transient.setDragFrame(
+          drag.nodeId,
+          pendingFrame.geometry,
+          pendingFrame.guides,
+        );
+        pendingFrame = null;
+      };
       const move = (moveEvent: PointerEvent) => {
         if (!drag.moved) {
-          recordCurrentDocument();
+          recordCurrentDocument((current) => ({
+            ...current,
+            nodes: current.nodes.map((item) =>
+              item.id === drag.nodeId
+                ? { ...item, x: drag.nodeX, y: drag.nodeY }
+                : item,
+            ),
+          }));
           historyPausedRef.current = true;
           drag.moved = true;
         }
@@ -98,13 +117,20 @@ export function useCanvasNodeInteractions({
             };
         drag.finalX = snapped.x;
         drag.finalY = snapped.y;
-        transient.setDragFrame(
-          drag.nodeId,
-          { x: snapped.x, y: snapped.y },
-          { x: snapped.guideX, y: snapped.guideY },
-        );
+        pendingFrame = {
+          geometry: { x: snapped.x, y: snapped.y },
+          guides: { x: snapped.guideX, y: snapped.guideY },
+        };
+        if (animationFrame === null) {
+          animationFrame = window.requestAnimationFrame(flushFrame);
+        }
       };
       const finish = () => {
+        if (animationFrame !== null) {
+          window.cancelAnimationFrame(animationFrame);
+          animationFrame = null;
+        }
+        flushFrame();
         if (drag.moved) {
           setDocument(
             (current) => ({
@@ -139,9 +165,7 @@ export function useCanvasNodeInteractions({
       document.viewport.zoom,
       historyPausedRef,
       recordCurrentDocument,
-      selectedIds,
       setDocument,
-      setSelectedIds,
     ],
   );
 
@@ -167,7 +191,18 @@ export function useCanvasNodeInteractions({
       transient.clearGeometry(node.id);
       const move = (moveEvent: PointerEvent) => {
         if (!resize.moved) {
-          recordCurrentDocument();
+          recordCurrentDocument((current) => ({
+            ...current,
+            nodes: current.nodes.map((item) =>
+              item.id === resize.nodeId
+                ? {
+                    ...item,
+                    width: resize.width,
+                    height: resize.height,
+                  }
+                : item,
+            ),
+          }));
           historyPausedRef.current = true;
           resize.moved = true;
         }
@@ -245,9 +280,84 @@ export function useCanvasNodeInteractions({
             ],
         updatedAt: Date.now(),
       }));
+      useCanvasConnectionDraftStore.getState().clear();
       setConnectingFrom(null);
     },
     [connectingFrom, setDocument],
+  );
+
+  const startConnectionDrag = useCallback(
+    (event: ReactPointerEvent, sourceId: string) => {
+      event.preventDefault();
+      event.stopPropagation();
+      setConnectingFrom(sourceId);
+      const surface = (event.currentTarget as HTMLElement).closest<HTMLElement>(
+        '[data-canvas-surface]',
+      );
+      const surfaceRect = surface?.getBoundingClientRect();
+      if (!surfaceRect) return;
+      const outputRect = event.currentTarget.getBoundingClientRect();
+      const draftStore = useCanvasConnectionDraftStore.getState();
+      const updateDraft = (clientX: number, clientY: number) => {
+        draftStore.setDraft({
+          sourceId,
+          startX: outputRect.right - surfaceRect.left,
+          startY: outputRect.top + outputRect.height / 2 - surfaceRect.top,
+          endX: clientX - surfaceRect.left,
+          endY: clientY - surfaceRect.top,
+        });
+      };
+      updateDraft(event.clientX, event.clientY);
+
+      const finish = (upEvent: PointerEvent) => {
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', finish);
+        window.removeEventListener('pointercancel', finish);
+        const exactTarget = window.document
+          .elementFromPoint(upEvent.clientX, upEvent.clientY)
+          ?.closest<HTMLElement>(
+            '[data-node-port-type="input"][data-node-port-node-id]',
+          );
+        let targetId = exactTarget?.dataset.nodePortNodeId;
+        if (!targetId || targetId === sourceId) {
+          let nearestDistance = 30;
+          for (const candidate of window.document.querySelectorAll<HTMLElement>(
+            '[data-node-port-type="input"][data-node-port-node-id]',
+          )) {
+            const candidateNodeId = candidate.dataset.nodePortNodeId;
+            if (!candidateNodeId || candidateNodeId === sourceId) continue;
+            const rect = candidate.getBoundingClientRect();
+            const distance = Math.hypot(
+              upEvent.clientX - (rect.left + rect.width / 2),
+              upEvent.clientY - (rect.top + rect.height / 2),
+            );
+            if (distance <= nearestDistance) {
+              nearestDistance = distance;
+              targetId = candidateNodeId;
+            }
+          }
+        }
+        draftStore.clear();
+        if (!targetId || targetId === sourceId) return;
+        setDocument((current) => ({
+          ...current,
+          edges: current.edges.some(
+            (edge) => edge.from === sourceId && edge.to === targetId,
+          )
+            ? current.edges
+            : [...current.edges, { id: createId('edge'), from: sourceId, to: targetId }],
+          updatedAt: Date.now(),
+        }));
+        setConnectingFrom(null);
+      };
+      const move = (moveEvent: PointerEvent) => {
+        updateDraft(moveEvent.clientX, moveEvent.clientY);
+      };
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', finish);
+      window.addEventListener('pointercancel', finish);
+    },
+    [setDocument],
   );
 
   return {
@@ -255,6 +365,7 @@ export function useCanvasNodeInteractions({
     setConnectingFrom,
     startNodeDrag,
     startNodeResize,
+    startConnectionDrag,
     connectTo,
   };
 }

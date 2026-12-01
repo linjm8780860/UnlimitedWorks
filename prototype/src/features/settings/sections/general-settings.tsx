@@ -27,15 +27,15 @@ export function GeneralSettings() {
 
   return (
     <div>
-      <div className="flex gap-5 border-b border-zinc-200/60 px-6 dark:border-white/10">
+      <div className="flex gap-0 border-b border-zinc-200/60 px-[29px] pt-[59px] dark:border-white/10">
         {TAB_IDS.map((tab) => (
           <button
             key={tab}
             type="button"
             onClick={() => setSubtab(tab)}
-            className={`-mb-px h-10 border-b-2 text-xs transition-colors ${
+            className={`-mb-px h-7 border-b-2 px-3 text-xs font-normal transition-colors ${
               subtab === tab
-                ? 'border-zinc-900 font-medium text-zinc-950 dark:border-white dark:text-white'
+                ? 'border-zinc-900 text-zinc-950 dark:border-white dark:text-white'
                 : 'border-transparent text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'
             }`}
           >

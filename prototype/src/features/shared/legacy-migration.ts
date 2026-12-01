@@ -33,14 +33,29 @@ export function migrateLegacyShellStore() {
 }
 
 export function migrateLegacyWorkspaceStore() {
+  const workspaces = read<Array<{ id?: string }>>('uw-next-workspaces', []);
+  const projects = read<Array<{ id?: string }>>('uw-next-projects', []);
+  const selectedWorkspaceId = read<string | null>(
+    'uw-next-selected-workspace',
+    null,
+  );
   writePersistedState(
     'uw-next-workspace-domain',
     {
-      workspaces: read('uw-next-workspaces', []),
-      selectedWorkspaceId: read('uw-next-selected-workspace', null),
-      projects: read('uw-next-projects', []),
+      workspaces,
+      projects,
+      selectedWorkspaceId: workspaces.some(
+        (workspace) => workspace.id === selectedWorkspaceId,
+      )
+        ? selectedWorkspaceId
+        : null,
+      selectedProjectId: projects.some(
+        (project) => project.id === selectedWorkspaceId,
+      )
+        ? selectedWorkspaceId
+        : null,
     },
-    2,
+    3,
   );
 }
 

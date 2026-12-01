@@ -3795,6 +3795,24 @@
       ]
     },
     {
+      "id": "google-veo3.1-lite",
+      "provider": "Google Veo 3.1 Lite",
+      "displayName": "Google Veo 3.1 Lite",
+      "modelName": "veo3.1-lite",
+      "type": "Video",
+      "settingsHidden": true,
+      "key": "",
+      "url": "",
+      "useGlobalBaseUrl": true,
+      "durations": [
+        "8s"
+      ],
+      "resolutions": [
+        "720P",
+        "1080P"
+      ]
+    },
+    {
       "id": "google-veo3.1-pro",
       "provider": "Google Veo 3.1 Pro",
       "displayName": "Google Veo 3.1 Pro",

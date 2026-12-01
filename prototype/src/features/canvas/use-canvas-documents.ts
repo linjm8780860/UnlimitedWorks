@@ -25,6 +25,40 @@ export type SetCanvasDocument = (
   options?: { recordHistory?: boolean },
 ) => void;
 
+export type RecordCurrentDocument = (
+  transform?: (document: CanvasDocument) => CanvasDocument,
+) => void;
+
+function historyValuesEqual(left: unknown, right: unknown): boolean {
+  if (Object.is(left, right)) return true;
+  if (
+    typeof left !== 'object' ||
+    left === null ||
+    typeof right !== 'object' ||
+    right === null
+  ) {
+    return false;
+  }
+  if (Array.isArray(left) || Array.isArray(right)) {
+    if (!Array.isArray(left) || !Array.isArray(right)) return false;
+    if (left.length !== right.length) return false;
+    return left.every((value, index) =>
+      historyValuesEqual(value, right[index]),
+    );
+  }
+  const leftRecord = left as Record<string, unknown>;
+  const rightRecord = right as Record<string, unknown>;
+  const leftKeys = Object.keys(leftRecord);
+  const rightKeys = Object.keys(rightRecord);
+  if (leftKeys.length !== rightKeys.length) return false;
+  return leftKeys.every(
+    (key) =>
+      key === 'updatedAt' ||
+      Object.prototype.hasOwnProperty.call(rightRecord, key) &&
+      historyValuesEqual(leftRecord[key], rightRecord[key]),
+  );
+}
+
 export function useCanvasDocuments(projectId?: string) {
   const [canvasWorkspace, setCanvasWorkspace] = useState<CanvasWorkspace>(
     createDefaultCanvasWorkspace(),
@@ -35,6 +69,7 @@ export function useCanvasDocuments(projectId?: string) {
   workspaceRef.current = canvasWorkspace;
   const projects = useWorkspaceStore((state) => state.projects);
   const maxUndoSteps = useSettingsStore((state) => state.maxUndoSteps);
+  const autoSave = useSettingsStore((state) => state.autoSave);
   const historyRef = useRef(
     new Map<string, { undo: CanvasDocument[]; redo: CanvasDocument[] }>(),
   );
@@ -62,7 +97,7 @@ export function useCanvasDocuments(projectId?: string) {
   }, []);
 
   useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || !autoSave) return;
     const timeout = window.setTimeout(() => {
       void saveCanvasWorkspace(canvasWorkspace)
         .then(() => setPersistenceError(null))
@@ -73,10 +108,10 @@ export function useCanvasDocuments(projectId?: string) {
         );
     }, 300);
     return () => window.clearTimeout(timeout);
-  }, [canvasWorkspace, hydrated]);
+  }, [autoSave, canvasWorkspace, hydrated]);
 
   useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || !autoSave) return;
     const flush = () => {
       void saveCanvasWorkspace(workspaceRef.current).catch((error) => {
         setPersistenceError(
@@ -86,7 +121,7 @@ export function useCanvasDocuments(projectId?: string) {
     };
     window.addEventListener('pagehide', flush);
     return () => window.removeEventListener('pagehide', flush);
-  }, [hydrated]);
+  }, [autoSave, hydrated]);
 
   const document =
     canvasWorkspace.documents.find((item) => item.id === canvasWorkspace.activeDocumentId) ??
@@ -99,39 +134,49 @@ export function useCanvasDocuments(projectId?: string) {
 
   const setDocument = useCallback<SetCanvasDocument>(
     (action, options) => {
-      setCanvasWorkspace((current) => {
-        const index = current.documents.findIndex(
-          (item) => item.id === current.activeDocumentId,
-        );
-        if (index < 0) return current;
-        const active = current.documents[index];
-        const next = typeof action === 'function' ? action(active) : action;
-        if (next === active) return current;
-        if (!historyPausedRef.current && options?.recordHistory !== false) {
-          const history = historyRef.current.get(active.id) ?? { undo: [], redo: [] };
-          history.undo.push(structuredClone(active));
-          history.undo = history.undo.slice(-Math.max(1, maxUndoSteps));
-          history.redo = [];
-          historyRef.current.set(active.id, history);
-        }
-        return {
-          ...current,
-          documents: current.documents.map((item, itemIndex) =>
-            itemIndex === index ? next : item,
-          ),
+      const current = workspaceRef.current;
+      const index = current.documents.findIndex(
+        (item) => item.id === current.activeDocumentId,
+      );
+      if (index < 0) return;
+      const active = current.documents[index];
+      const next = typeof action === 'function' ? action(active) : action;
+      if (next === active) return;
+      if (!historyPausedRef.current && options?.recordHistory !== false) {
+        const history = historyRef.current.get(active.id) ?? {
+          undo: [],
+          redo: [],
         };
-      });
+        history.undo.push(structuredClone(active));
+        history.undo = history.undo.slice(-Math.max(1, maxUndoSteps));
+        history.redo = [];
+        historyRef.current.set(active.id, history);
+      }
+      const nextWorkspace = {
+        ...current,
+        documents: current.documents.map((item, itemIndex) =>
+          itemIndex === index ? next : item,
+        ),
+      };
+      workspaceRef.current = nextWorkspace;
+      setCanvasWorkspace(nextWorkspace);
     },
     [maxUndoSteps, setCanvasWorkspace],
   );
 
-  const recordCurrentDocument = useCallback(() => {
-    const history = historyRef.current.get(document.id) ?? { undo: [], redo: [] };
-    history.undo.push(structuredClone(document));
+  const recordCurrentDocument = useCallback<RecordCurrentDocument>((transform) => {
+    const active =
+      workspaceRef.current.documents.find(
+        (item) => item.id === workspaceRef.current.activeDocumentId,
+      ) ?? workspaceRef.current.documents[0];
+    if (!active) return;
+    const history = historyRef.current.get(active.id) ?? { undo: [], redo: [] };
+    const snapshot = transform ? transform(active) : active;
+    history.undo.push(structuredClone(snapshot));
     history.undo = history.undo.slice(-Math.max(1, maxUndoSteps));
     history.redo = [];
-    historyRef.current.set(document.id, history);
-  }, [document, maxUndoSteps]);
+    historyRef.current.set(active.id, history);
+  }, [maxUndoSteps]);
 
   const createCanvasDocument = useCallback(() => {
     const next = createDefaultCanvasDocument();
@@ -174,37 +219,49 @@ export function useCanvasDocuments(projectId?: string) {
   );
 
   const undoDocument = useCallback(() => {
-    setCanvasWorkspace((current) => {
-      const active = current.documents.find((item) => item.id === current.activeDocumentId);
-      if (!active) return current;
-      const history = historyRef.current.get(active.id);
-      const previous = history?.undo.pop();
-      if (!history || !previous) return current;
-      history.redo.push(structuredClone(active));
-      return {
-        ...current,
-        documents: current.documents.map((item) =>
-          item.id === active.id ? previous : item,
-        ),
-      };
-    });
+    const current = workspaceRef.current;
+    const active = current.documents.find(
+      (item) => item.id === current.activeDocumentId,
+    );
+    if (!active) return;
+    const history = historyRef.current.get(active.id);
+    let previous = history?.undo.pop();
+    while (previous && historyValuesEqual(previous, active)) {
+      previous = history?.undo.pop();
+    }
+    if (!history || !previous) return;
+    history.redo.push(structuredClone(active));
+    const nextWorkspace = {
+      ...current,
+      documents: current.documents.map((item) =>
+        item.id === active.id ? previous : item,
+      ),
+    };
+    workspaceRef.current = nextWorkspace;
+    setCanvasWorkspace(nextWorkspace);
   }, [setCanvasWorkspace]);
 
   const redoDocument = useCallback(() => {
-    setCanvasWorkspace((current) => {
-      const active = current.documents.find((item) => item.id === current.activeDocumentId);
-      if (!active) return current;
-      const history = historyRef.current.get(active.id);
-      const next = history?.redo.pop();
-      if (!history || !next) return current;
-      history.undo.push(structuredClone(active));
-      return {
-        ...current,
-        documents: current.documents.map((item) =>
-          item.id === active.id ? next : item,
-        ),
-      };
-    });
+    const current = workspaceRef.current;
+    const active = current.documents.find(
+      (item) => item.id === current.activeDocumentId,
+    );
+    if (!active) return;
+    const history = historyRef.current.get(active.id);
+    let next = history?.redo.pop();
+    while (next && historyValuesEqual(next, active)) {
+      next = history?.redo.pop();
+    }
+    if (!history || !next) return;
+    history.undo.push(structuredClone(active));
+    const nextWorkspace = {
+      ...current,
+      documents: current.documents.map((item) =>
+        item.id === active.id ? next : item,
+      ),
+    };
+    workspaceRef.current = nextWorkspace;
+    setCanvasWorkspace(nextWorkspace);
   }, [setCanvasWorkspace]);
 
   useEffect(() => {

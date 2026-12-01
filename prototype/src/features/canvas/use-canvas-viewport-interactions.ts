@@ -52,6 +52,7 @@ export function useCanvasViewportInteractions({
 }: CanvasViewportOptions) {
   const wheelMode = useSettingsStore((state) => state.wheelMode);
   const zoomSensitivity = useSettingsStore((state) => state.zoomSensitivity);
+  const focusPadding = useSettingsStore((state) => state.focusPadding);
   const spacePan = useSettingsStore((state) => state.spacePan);
   const [menuAt, setMenuAt] = useState<CanvasMenuPosition | null>(null);
   const [selectionBox, setSelectionBox] = useState<CanvasSelectionBox | null>(null);
@@ -91,7 +92,7 @@ export function useCanvasViewportInteractions({
   }, [setDocument]);
 
   const fitNodesInView = useCallback(
-    (nodes: CanvasNode[], maxZoom: number) => {
+    (nodes: CanvasNode[], maxZoom: number, paddingScale = 1) => {
       if (nodes.length === 0) {
         resetZoom();
         return;
@@ -102,13 +103,17 @@ export function useCanvasViewportInteractions({
       const maxY = Math.max(...nodes.map((node) => node.y + node.height));
       const rect = surfaceRef.current?.getBoundingClientRect();
       if (!rect) return;
+      const safePadding = Math.min(1, Math.max(0.25, paddingScale));
+      const edgePadding = (1 - safePadding) * 0.35;
+      const contentWidth = Math.max(1, maxX - minX);
+      const contentHeight = Math.max(1, maxY - minY);
       const zoom = Math.min(
         maxZoom,
         Math.max(
           0.2,
           Math.min(
-            rect.width / (maxX - minX + 240),
-            rect.height / (maxY - minY + 240),
+            rect.width / (contentWidth * (1 + edgePadding * 2)),
+            rect.height / (contentHeight * (1 + edgePadding * 2)),
           ),
         ),
       );
@@ -127,12 +132,20 @@ export function useCanvasViewportInteractions({
     [resetZoom, setDocument, surfaceRef],
   );
 
-  const focusSelection = useCallback(() => {
-    const selectedNodes = document.nodes.filter((node) =>
-      selectedIds.includes(node.id),
+  const focusIds = useCallback((ids: string[]) => {
+    const focusedNodes = document.nodes.filter((node) =>
+      ids.includes(node.id),
     );
-    fitNodesInView(selectedNodes.length ? selectedNodes : document.nodes, 1.35);
-  }, [document.nodes, fitNodesInView, selectedIds]);
+    fitNodesInView(
+      focusedNodes.length ? focusedNodes : document.nodes,
+      1.35,
+      focusedNodes.length ? focusPadding : 1,
+    );
+  }, [document.nodes, fitNodesInView, focusPadding]);
+
+  const focusSelection = useCallback(() => {
+    focusIds(selectedIds);
+  }, [focusIds, selectedIds]);
 
   const fitView = useCallback(() => {
     fitNodesInView(document.nodes, 1.2);
@@ -344,6 +357,7 @@ export function useCanvasViewportInteractions({
     resetZoom,
     fitView,
     zoomBy,
+    focusIds,
     focusSelection,
   };
 }
